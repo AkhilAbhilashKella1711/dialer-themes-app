@@ -7,6 +7,9 @@
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <!-- Recents tab. -->
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
+    <!-- Delete call history and contacts from a person's page, only when you confirm. -->
+    <uses-permission android:name="android.permission.WRITE_CALL_LOG" />
+    <uses-permission android:name="android.permission.WRITE_CONTACTS" />
     <!-- Know when a call stops ringing, so the layer can close. -->
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <!-- Fallback answer and end call when Google's buttons are not available. -->

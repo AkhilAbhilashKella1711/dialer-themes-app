@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -19,6 +20,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -57,4 +60,15 @@ fun openFirst(ctx: Context, vararg intents: Intent?, failText: String = "Could n
         }
     }
     Toast.makeText(ctx, failText, Toast.LENGTH_LONG).show()
+}
+
+/**
+ * Lets the phone's font size grow text only up to [max]. Used for the keypad and call screen,
+ * whose fixed-size keys and buttons break when text scales without limit.
+ */
+@Composable
+fun CappedFontScale(max: Float, content: @Composable () -> Unit) {
+    val d = LocalDensity.current
+    if (d.fontScale <= max) content()
+    else CompositionLocalProvider(LocalDensity provides Density(d.density, max)) { content() }
 }

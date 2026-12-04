@@ -14,6 +14,7 @@ import androidx.core.content.ContextCompat
 data class ContactMatch(val name: String, val number: String, val label: String, val photoUri: String?)
 
 data class RecentCall(
+    val id: Long,
     val name: String?,
     val number: String,
     val type: Int,
@@ -37,13 +38,15 @@ object ContactsRepo {
      * Every contact with a phone number. [sortByLast] and [lastNameFirst] mirror Google Phone's
      * Display options ("Sort by" and "Name format").
      */
-    fun allContacts(ctx: Context, search: String, sortByLast: Boolean = false, lastNameFirst: Boolean = false): List<ContactMatch> {
+    fun allContacts(
+        ctx: Context, search: String, sortByLast: Boolean = false, lastNameFirst: Boolean = false, limit: Int = 1000,
+    ): List<ContactMatch> {
         if (!has(ctx, Manifest.permission.READ_CONTACTS)) return emptyList()
         val uri = if (search.isBlank()) ContactsContract.CommonDataKinds.Phone.CONTENT_URI
         else Uri.withAppendedPath(ContactsContract.CommonDataKinds.Phone.CONTENT_FILTER_URI, Uri.encode(search))
         val order = if (sortByLast) ContactsContract.CommonDataKinds.Phone.SORT_KEY_ALTERNATIVE
         else ContactsContract.CommonDataKinds.Phone.SORT_KEY_PRIMARY
-        return queryPhones(ctx, uri, null, null, 1000, order, lastNameFirst)
+        return queryPhones(ctx, uri, null, null, limit, order, lastNameFirst)
             .distinctBy { it.name + it.number.filter(Char::isDigit) }
     }
 
@@ -110,14 +113,67 @@ object ContactsRepo {
         runCatching {
             ctx.contentResolver.query(
                 CallLog.Calls.CONTENT_URI,
-                arrayOf(CallLog.Calls.CACHED_NAME, CallLog.Calls.NUMBER, CallLog.Calls.TYPE, CallLog.Calls.DATE, CallLog.Calls.DURATION),
+                arrayOf(CallLog.Calls._ID, CallLog.Calls.CACHED_NAME, CallLog.Calls.NUMBER, CallLog.Calls.TYPE, CallLog.Calls.DATE, CallLog.Calls.DURATION),
                 null, null, CallLog.Calls.DATE + " DESC",
             )?.use { c ->
                 while (c.moveToNext() && out.size < limit) {
-                    out += RecentCall(c.getString(0), c.getString(1) ?: "", c.getInt(2), c.getLong(3), c.getLong(4))
+                    out += RecentCall(c.getLong(0), c.getString(1), c.getString(2) ?: "", c.getInt(3), c.getLong(4), c.getLong(5))
                 }
             }
         }
         return out
+    }
+
+    /** A saved contact found by phone number. */
+    data class ContactInfo(val id: Long, val lookupKey: String, val name: String, val photoUri: String?)
+
+    fun lookupContact(ctx: Context, number: String?): ContactInfo? {
+        if (number.isNullOrBlank() || !has(ctx, Manifest.permission.READ_CONTACTS)) return null
+        return runCatching {
+            val uri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number))
+            ctx.contentResolver.query(
+                uri,
+                arrayOf(
+                    ContactsContract.PhoneLookup._ID, ContactsContract.PhoneLookup.LOOKUP_KEY,
+                    ContactsContract.PhoneLookup.DISPLAY_NAME, ContactsContract.PhoneLookup.PHOTO_URI,
+                ),
+                null, null, null,
+            )?.use { c -> if (c.moveToFirst()) ContactInfo(c.getLong(0), c.getString(1) ?: "", c.getString(2) ?: "", c.getString(3)) else null }
+        }.getOrNull()
+    }
+
+    /** Every number saved on one contact. */
+    fun phonesOf(ctx: Context, contactId: Long): List<ContactMatch> =
+        queryPhones(
+            ctx, ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+            ContactsContract.CommonDataKinds.Phone.CONTACT_ID + " = ?", arrayOf(contactId.toString()), 20,
+        ).distinctBy { it.number.filter(Char::isDigit).takeLast(10) }
+
+    fun sameNumber(a: String, b: String): Boolean {
+        val x = a.filter(Char::isDigit)
+        val y = b.filter(Char::isDigit)
+        if (x.isEmpty() || y.isEmpty()) return false
+        val n = minOf(10, x.length, y.length)
+        return x.takeLast(n) == y.takeLast(n)
+    }
+
+    /** Calls with one number, newest first. */
+    fun historyFor(ctx: Context, numbers: List<String>): List<RecentCall> =
+        recents(ctx, 2000).filter { r -> numbers.any { sameNumber(r.number, it) } }
+
+    /** Deletes call log entries. Needs WRITE_CALL_LOG. Returns how many were deleted. */
+    fun deleteCalls(ctx: Context, ids: List<Long>): Int {
+        if (ids.isEmpty() || !has(ctx, Manifest.permission.WRITE_CALL_LOG)) return 0
+        return runCatching {
+            ctx.contentResolver.delete(CallLog.Calls.CONTENT_URI, CallLog.Calls._ID + " IN (" + ids.joinToString(",") + ")", null)
+        }.getOrDefault(0)
+    }
+
+    /** Deletes a saved contact. Needs WRITE_CONTACTS. */
+    fun deleteContact(ctx: Context, info: ContactInfo): Boolean {
+        if (!has(ctx, Manifest.permission.WRITE_CONTACTS)) return false
+        return runCatching {
+            ctx.contentResolver.delete(ContactsContract.Contacts.getLookupUri(info.id, info.lookupKey), null, null) > 0
+        }.getOrDefault(false)
     }
 }

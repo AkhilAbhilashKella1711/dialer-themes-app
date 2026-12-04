@@ -43,4 +43,10 @@ object Glyphs {
     val Search by lazy { icon("M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-4.6-4.6", false) }
     val ArrowIn by lazy { icon("M17 7L7 17M7 9v8h8", false) }
     val ArrowOut by lazy { icon("M7 17L17 7M9 7h8v8", false) }
+    val Copy by lazy { icon("M9 9h11v11H9zM5 15H4V4h11v1", false) }
+    val Edit by lazy { icon("M4 20h4L19 9l-4-4L4 16zM14 6l4 4", false) }
+    val Block by lazy { icon("M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM5.6 5.6l12.8 12.8", false) }
+    val Trash by lazy { icon("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6", false) }
+    val PersonAdd by lazy { icon("M10 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM3 21c1-4 3.5-6 7-6 1.2 0 2.3.2 3.2.7M18 14v6M15 17h6", false) }
+    val Open by lazy { icon("M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5", false) }
 }

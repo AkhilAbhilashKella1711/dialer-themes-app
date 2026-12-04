@@ -49,11 +49,13 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import app.dialerthemes.data.AppTheme
 import app.dialerthemes.data.Prefs
 import app.dialerthemes.system.Health
+import app.dialerthemes.ui.common.CappedFontScale
 import app.dialerthemes.ui.common.Glyphs
 import app.dialerthemes.ui.screens.CallerPhotoPage
 import app.dialerthemes.ui.screens.ContactsTab
 import app.dialerthemes.ui.screens.IncomingPreview
 import app.dialerthemes.ui.screens.KeypadTab
+import app.dialerthemes.ui.screens.PersonScreen
 import app.dialerthemes.ui.screens.QuickResponsesPage
 import app.dialerthemes.ui.screens.RecentsTab
 import app.dialerthemes.ui.screens.SettingsTab
@@ -64,7 +66,7 @@ import app.dialerthemes.ui.theme.Styles
 
 enum class Tab(val label: String) { KEYPAD("Keypad"), RECENTS("Recents"), CONTACTS("Contacts"), STYLES("Styles"), SETTINGS("Settings") }
 
-enum class Sub { NONE, STAY_READY, CALLER_PHOTO, QUICK, PREVIEW }
+enum class Sub { NONE, STAY_READY, CALLER_PHOTO, QUICK, PREVIEW, PERSON }
 
 @Composable
 fun AppRoot(dialNumber: MutableState<String?>, openStayReady: MutableState<Boolean>) {
@@ -81,6 +83,9 @@ fun AppRoot(dialNumber: MutableState<String?>, openStayReady: MutableState<Boole
     var sub by rememberSaveable { mutableStateOf(Sub.NONE) }
     var number by rememberSaveable { mutableStateOf("") }
     var stylesTab by rememberSaveable { mutableIntStateOf(0) }
+    var personNumber by rememberSaveable { mutableStateOf("") }
+    var personName by rememberSaveable { mutableStateOf<String?>(null) }
+    val openPerson: (String, String?) -> Unit = { n, name -> personNumber = n; personName = name; sub = Sub.PERSON }
     var checks by remember { mutableStateOf(Health.checks(ctx)) }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { checks = Health.checks(ctx) }
@@ -94,7 +99,7 @@ fun AppRoot(dialNumber: MutableState<String?>, openStayReady: MutableState<Boole
     BackHandler(enabled = sub == Sub.NONE && tab != Tab.KEYPAD) { tab = Tab.KEYPAD }
 
     val spec = Styles.byId(settings.dialerStyle)
-    val styled = sub == Sub.NONE && (tab == Tab.KEYPAD || tab == Tab.RECENTS || tab == Tab.CONTACTS)
+    val styled = (sub == Sub.NONE && (tab == Tab.KEYPAD || tab == Tab.RECENTS || tab == Tab.CONTACTS)) || sub == Sub.PERSON
     val previewing = sub == Sub.PREVIEW
     val lightBars = when {
         previewing -> Styles.byId(settings.incomingStyle).inInk.luminance() < 0.5f
@@ -117,16 +122,19 @@ fun AppRoot(dialNumber: MutableState<String?>, openStayReady: MutableState<Boole
                 Sub.CALLER_PHOTO -> CallerPhotoPage(settings) { sub = Sub.NONE }
                 Sub.QUICK -> QuickResponsesPage(settings) { sub = Sub.NONE }
                 Sub.PREVIEW -> IncomingPreview(settings) { sub = Sub.NONE }
+                Sub.PERSON -> PersonScreen(spec, personNumber, personName) { sub = Sub.NONE }
                 Sub.NONE -> Column(
                     Modifier.fillMaxSize().then(if (styled) Modifier.background(spec.bg) else Modifier),
                 ) {
                     Box(Modifier.weight(1f)) {
                         when (tab) {
-                            Tab.KEYPAD -> KeypadTab(spec, number, { number = it }, checks.count { !it.ok }) {
-                                tab = Tab.SETTINGS; sub = Sub.STAY_READY
-                            }
-                            Tab.RECENTS -> RecentsTab(spec)
-                            Tab.CONTACTS -> ContactsTab(spec, settings)
+                            Tab.KEYPAD -> KeypadTab(
+                                spec, number, { number = it }, checks.count { !it.ok },
+                                onFix = { tab = Tab.SETTINGS; sub = Sub.STAY_READY },
+                                onOpenPerson = openPerson,
+                            )
+                            Tab.RECENTS -> RecentsTab(spec, openPerson)
+                            Tab.CONTACTS -> ContactsTab(spec, settings, openPerson)
                             Tab.STYLES -> StylesTab(settings, stylesTab, { stylesTab = it }) { sub = Sub.PREVIEW }
                             Tab.SETTINGS -> SettingsTab(
                                 settings, checks,
@@ -137,7 +145,7 @@ fun AppRoot(dialNumber: MutableState<String?>, openStayReady: MutableState<Boole
                             )
                         }
                     }
-                    BottomBar(tab, if (styled) spec else null) { tab = it }
+                    CappedFontScale(1.2f) { BottomBar(tab, if (styled) spec else null) { tab = it } }
                 }
             }
         }

@@ -84,6 +84,7 @@ import app.dialerthemes.data.Gesture
 import app.dialerthemes.data.IncomingCall
 import app.dialerthemes.data.PhotoMode
 import app.dialerthemes.data.Settings
+import app.dialerthemes.ui.common.CappedFontScale
 import app.dialerthemes.ui.common.Glyphs
 import app.dialerthemes.ui.dialer.formatNumber
 import app.dialerthemes.ui.theme.Controls
@@ -119,90 +120,96 @@ fun IncomingScreen(
     val muted = if (fullPhoto) Color(0xD9FFFFFF) else spec.inMuted
     var sheet by remember { mutableStateOf(false) }
 
-    Box(
-        modifier
-            .fillMaxSize()
-            .background(spec.inBg)
-            // Swallow touches so nothing under the layer is pressed by accident.
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
-    ) {
-        if (fullPhoto) {
-            Image(
-                bitmap = photo!!, contentDescription = null, contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().then(if (hidePhoto) Modifier.blur(40.dp) else Modifier),
-            )
-            Box(
-                Modifier.fillMaxSize().background(
-                    Brush.verticalGradient(
-                        0f to Color(0x99000000), 0.3f to Color(0x1A000000),
-                        0.55f to Color(0x33000000), 1f to Color(0xE6000000),
-                    ),
-                ),
-            )
-        } else {
-            DecoLayer(spec)
-        }
-
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp)) {
-            TopRow(spec, call, ink, muted, onShowGoogle)
-            Spacer(Modifier.height(if (fullPhoto) 24.dp else 36.dp))
-            val start = spec.alignStart
-            Column(
-                Modifier.fillMaxWidth(),
-                horizontalAlignment = if (start) Alignment.Start else Alignment.CenterHorizontally,
-            ) {
-                if (!fullPhoto) {
-                    Avatar(spec, call.name, if (hidePhoto) null else photo, if (spec.deco == Deco.NOTHING_RINGS) 120.dp else 104.dp)
-                    Spacer(Modifier.height(20.dp))
-                }
-                CallerName(spec, call.name, ink, start)
-                val lines = detailLines(call)
-                lines.forEach {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        it, color = muted, fontFamily = spec.textFont, fontSize = if (spec.textFont == Fonts.vt323) 24.sp else 17.sp,
-                        textAlign = if (start) TextAlign.Start else TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (call.isSpam || call.verification != null) {
-                    Spacer(Modifier.height(12.dp))
-                    Badge(
-                        text = if (call.isSpam) "Suspected spam" else call.verification!!,
-                        fill = if (call.isSpam) Color(0xFFD93025) else Color(0xFF1E8E3E),
-                        font = spec.textFont,
-                    )
-                }
-                if (call.isSample) {
-                    Spacer(Modifier.height(12.dp))
-                    Badge("Test call", Color(0x66000000), spec.textFont)
-                }
-            }
-            Spacer(Modifier.weight(1f))
-            Chips(
-                spec, call, onOpenSheet = { sheet = true }, onRemind = onRemind, onExtra = onExtra, fullPhoto = fullPhoto,
-                // The slider only answers, so Decline sits with the other buttons.
-                onDecline = if (settings.gesture == Gesture.SLIDE) onDecline else null,
-            )
-            Spacer(Modifier.height(28.dp))
-            when (settings.gesture) {
-                Gesture.SWIPE -> SwipeControl(spec, muted, onAnswer, onDecline)
-                Gesture.TAP -> TapControls(spec, ink, onAnswer, onDecline)
-                Gesture.SLIDE -> SlideToAnswer(spec, ink, muted, onAnswer)
-            }
-            Spacer(Modifier.height(24.dp))
-        }
-
-        AnimatedVisibility(sheet, enter = fadeIn(), exit = fadeOut()) {
-            Box(
-                Modifier.fillMaxSize().background(Color(0x80000000))
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { sheet = false },
-            )
-        }
-        AnimatedVisibility(
-            sheet, modifier = Modifier.align(Alignment.BottomCenter),
-            enter = slideInVertically { it }, exit = slideOutVertically { it },
+    // Large phone font sizes would push the buttons off screen, so text grows at most 1.3x here.
+    CappedFontScale(1.3f) {
+        Box(
+            modifier
+                .fillMaxSize()
+                .background(spec.inBg)
+                // Swallow touches so nothing under the layer is pressed by accident.
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
         ) {
-            ReplySheet(spec, settings.quickResponses, canText = call.number != null, onPick = { sheet = false; onMessage(it) }, onClose = { sheet = false })
+            if (fullPhoto) {
+                Image(
+                    bitmap = photo!!, contentDescription = null, contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize().then(if (hidePhoto) Modifier.blur(40.dp) else Modifier),
+                )
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.verticalGradient(
+                            0f to Color(0x99000000), 0.3f to Color(0x1A000000),
+                            0.55f to Color(0x33000000), 1f to Color(0xE6000000),
+                        ),
+                    ),
+                )
+            } else {
+                DecoLayer(spec)
+            }
+
+            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp)) {
+                TopRow(spec, call, ink, muted, onShowGoogle)
+                Spacer(Modifier.height(if (fullPhoto) 24.dp else 36.dp))
+                val start = spec.alignStart
+                Column(
+                    Modifier.fillMaxWidth(),
+                    horizontalAlignment = if (start) Alignment.Start else Alignment.CenterHorizontally,
+                ) {
+                    if (!fullPhoto) {
+                        Avatar(
+                            spec, call.name, if (hidePhoto) null else photo, if (spec.deco == Deco.NOTHING_RINGS) 120.dp else 104.dp,
+                            generic = call.isSpam,
+                        )
+                        Spacer(Modifier.height(20.dp))
+                    }
+                    CallerName(spec, call.name, ink, start)
+                    val lines = detailLines(call)
+                    lines.forEach {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            it, color = muted, fontFamily = spec.textFont, fontSize = if (spec.textFont == Fonts.vt323) 24.sp else 17.sp,
+                            textAlign = if (start) TextAlign.Start else TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (call.isSpam || call.verification != null) {
+                        Spacer(Modifier.height(12.dp))
+                        Badge(
+                            text = if (call.isSpam) "Suspected spam" else call.verification!!,
+                            fill = if (call.isSpam) Color(0xFFD93025) else Color(0xFF1E8E3E),
+                            font = spec.textFont,
+                        )
+                    }
+                    if (call.isSample) {
+                        Spacer(Modifier.height(12.dp))
+                        Badge("Test call", Color(0x66000000), spec.textFont)
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                Chips(
+                    spec, call, onOpenSheet = { sheet = true }, onRemind = onRemind, onExtra = onExtra, fullPhoto = fullPhoto,
+                    // The slider only answers, so Decline sits with the other buttons.
+                    onDecline = if (settings.gesture == Gesture.SLIDE) onDecline else null,
+                )
+                Spacer(Modifier.height(28.dp))
+                when (settings.gesture) {
+                    Gesture.SWIPE -> SwipeControl(spec, muted, onAnswer, onDecline)
+                    Gesture.TAP -> TapControls(spec, ink, onAnswer, onDecline)
+                    Gesture.SLIDE -> SlideToAnswer(spec, ink, muted, onAnswer)
+                }
+                Spacer(Modifier.height(24.dp))
+            }
+
+            AnimatedVisibility(sheet, enter = fadeIn(), exit = fadeOut()) {
+                Box(
+                    Modifier.fillMaxSize().background(Color(0x80000000))
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { sheet = false },
+                )
+            }
+            AnimatedVisibility(
+                sheet, modifier = Modifier.align(Alignment.BottomCenter),
+                enter = slideInVertically { it }, exit = slideOutVertically { it },
+            ) {
+                ReplySheet(spec, settings.quickResponses, canText = call.number != null, onPick = { sheet = false; onMessage(it) }, onClose = { sheet = false })
+            }
         }
     }
 }
@@ -222,7 +229,7 @@ private fun detailLines(call: IncomingCall): List<String> {
 @Composable
 private fun TopRow(spec: StyleSpec, call: IncomingCall, ink: Color, muted: Color, onShowGoogle: () -> Unit) {
     val label = when (spec.deco) {
-        Deco.TERMINAL -> "> incoming_call --via google"
+        Deco.TERMINAL -> "> incoming"
         Deco.LCD -> "INCOMING..."
         Deco.BRUTAL -> "INCOMING CALL"
         else -> "Incoming call"
@@ -235,7 +242,9 @@ private fun TopRow(spec: StyleSpec, call: IncomingCall, ink: Color, muted: Color
         )
         Text(
             "Google screen", color = ink, fontFamily = spec.textFont, fontSize = if (spec.textFont == Fonts.vt323) 20.sp else 13.sp,
-            modifier = Modifier.clip(RoundedCornerShape(50)).background(spec.chipFill.copy(alpha = 0.5f))
+            modifier = Modifier.clip(RoundedCornerShape(50))
+                .background(if (ink.red + ink.green + ink.blue > 1.5f) Color(0x47000000) else Color(0x99FFFFFF))
+                .border(1.dp, ink.copy(alpha = 0.25f), RoundedCornerShape(50))
                 .clickable(onClick = onShowGoogle).padding(horizontal = 12.dp, vertical = 7.dp),
         )
     }
@@ -261,7 +270,7 @@ private fun CallerName(spec: StyleSpec, name: String, ink: Color, start: Boolean
 }
 
 @Composable
-fun Avatar(spec: StyleSpec, name: String, photo: ImageBitmap?, size: Dp) {
+fun Avatar(spec: StyleSpec, name: String, photo: ImageBitmap?, size: Dp, generic: Boolean = false) {
     val shape: Shape = if (spec.deco == Deco.BRUTAL || spec.deco == Deco.LCD) RoundedCornerShape(if (spec.deco == Deco.LCD) 4.dp else 14.dp) else CircleShape
     var m = Modifier.size(size)
     if (spec.deco == Deco.BRUTAL) {
@@ -272,6 +281,9 @@ fun Avatar(spec: StyleSpec, name: String, photo: ImageBitmap?, size: Dp) {
     Box(m, contentAlignment = Alignment.Center) {
         if (photo != null) {
             Image(photo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        } else if (generic) {
+            // "Suspected spam caller" is a label, not a name, so no initials.
+            Icon(Glyphs.Shield, null, tint = spec.avatarInk, modifier = Modifier.size(size * 0.46f))
         } else {
             val initials = name.split(' ', '-').filter { it.firstOrNull()?.isLetter() == true }.take(2)
                 .joinToString("") { it.first().uppercase() }
@@ -605,18 +617,23 @@ private fun DecoLayer(spec: StyleSpec) {
                 }
             }
         }
-        Deco.LCD -> Canvas(Modifier.fillMaxSize()) {
-            val step = 4.dp.toPx()
-            var y = 0f
-            while (y < size.height) {
-                drawLine(Color(0x0F26301F), Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
-                y += step
+        Deco.LCD -> {
+            Canvas(Modifier.fillMaxSize()) {
+                val step = 4.dp.toPx()
+                var y = 0f
+                while (y < size.height) {
+                    drawLine(Color(0x0F26301F), Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+                    y += step
+                }
             }
-            val inset = 12.dp.toPx()
-            drawRoundRect(
-                Color(0xFF26301F), Offset(inset, inset + 30.dp.toPx()), Size(size.width - 2 * inset, size.height - 2 * inset - 30.dp.toPx()),
-                androidx.compose.ui.geometry.CornerRadius(6.dp.toPx()), style = Stroke(2.dp.toPx()),
-            )
+            // The screen frame starts under the status bar and the top row, so it never cuts through text.
+            Canvas(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(top = 58.dp)) {
+                val inset = 12.dp.toPx()
+                drawRoundRect(
+                    Color(0xFF26301F), Offset(inset, 0f), Size(size.width - 2 * inset, size.height - inset),
+                    androidx.compose.ui.geometry.CornerRadius(6.dp.toPx()), style = Stroke(2.dp.toPx()),
+                )
+            }
         }
         Deco.BUBBLES -> Canvas(Modifier.fillMaxSize()) {
             val bubbles = listOf(

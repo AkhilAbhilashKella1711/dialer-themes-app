@@ -1,6 +1,7 @@
 package app.dialerthemes.ui.screens
 
 import android.Manifest
+import android.content.Context
 import android.provider.CallLog
 import android.text.format.DateUtils
 import android.view.HapticFeedbackConstants
@@ -56,9 +57,12 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import app.dialerthemes.call.Dialing
 import app.dialerthemes.data.CallerNames
 import app.dialerthemes.data.ContactMatch
+import app.dialerthemes.data.ContactSearch
 import app.dialerthemes.data.ContactsRepo
 import app.dialerthemes.data.RecentCall
 import app.dialerthemes.data.Settings
+import app.dialerthemes.data.Suggestion
+import app.dialerthemes.ui.common.CappedFontScale
 import app.dialerthemes.ui.common.Glyphs
 import app.dialerthemes.ui.dialer.DialerPad
 import app.dialerthemes.ui.dialer.formatNumber
@@ -69,50 +73,67 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 @Composable
-fun KeypadTab(spec: StyleSpec, number: String, onNumber: (String) -> Unit, problems: Int, onFix: () -> Unit) {
+fun KeypadTab(
+    spec: StyleSpec, number: String, onNumber: (String) -> Unit, problems: Int, onFix: () -> Unit,
+    onOpenPerson: (String, String?) -> Unit,
+) {
     val ctx = LocalContext.current
     val view = LocalView.current
     val tones = remember { Dialing.Tones(ctx.applicationContext) }
     DisposableEffect(Unit) { onDispose { tones.release() } }
-    var match by remember { mutableStateOf<ContactMatch?>(null) }
-    LaunchedEffect(number) {
-        if (number.count(Char::isDigit) < 3) { match = null; return@LaunchedEffect }
-        delay(150)
-        match = withContext(Dispatchers.IO) {
-            ContactsRepo.filter(ctx, number, 1).firstOrNull()
-                ?: CallerNames.get(ctx, number)?.takeIf { number.count(Char::isDigit) >= 7 }?.let {
-                    ContactMatch(it.name, number, if (it.spam) "Spam, Google caller ID" else "Google caller ID", null)
-                }
-        }
+    var reload by remember { mutableIntStateOf(0) }
+    var search by remember { mutableStateOf<ContactSearch?>(null) }
+    var suggestions by remember { mutableStateOf<List<Suggestion>>(emptyList()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { reload++ }
+    LaunchedEffect(reload) {
+        search = withContext(Dispatchers.IO) { ContactSearch(searchable(ctx)) }
+    }
+    LaunchedEffect(number, search) {
+        val s = search
+        if (s == null || number.none(Char::isDigit)) { suggestions = emptyList(); return@LaunchedEffect }
+        suggestions = withContext(Dispatchers.Default) { s.search(number) }
     }
     fun press(c: Char) {
         view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         tones.play(c)
     }
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        if (problems > 0) SetupBanner(spec, problems, onFix)
-        DialerPad(
-            spec = spec,
-            number = number,
-            match = match,
-            onDigit = { c -> press(c); if (number.length < 40) onNumber(number + c) },
-            onLongDigit = { c ->
-                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                when {
-                    c == '0' -> if (number.length < 40) onNumber(number + '+')
-                    c == '1' && number.isEmpty() -> Dialing.voicemail(ctx)
-                    else -> onNumber(number + c)
-                }
-            },
-            onBackspace = { if (number.isNotEmpty()) onNumber(number.dropLast(1)) },
-            onClear = { onNumber("") },
-            onCall = {
-                if (number.isBlank()) Dialing.lastDialled(ctx)?.let(onNumber) else Dialing.place(ctx, number)
-            },
-            onPickMatch = { onNumber(it.number.filter { ch -> ch.isDigit() || ch == '+' || ch == '*' || ch == '#' }) },
-            modifier = Modifier.weight(1f),
-        )
+    CappedFontScale(1.15f) {
+        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+            if (problems > 0) SetupBanner(spec, problems, onFix)
+            DialerPad(
+                spec = spec,
+                number = number,
+                suggestions = suggestions,
+                onDigit = { c -> press(c); if (number.length < 40) onNumber(number + c) },
+                onLongDigit = { c ->
+                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    when {
+                        c == '0' -> if (number.length < 40) onNumber(number + '+')
+                        c == '1' && number.isEmpty() -> Dialing.voicemail(ctx)
+                        else -> onNumber(number + c)
+                    }
+                },
+                onBackspace = { if (number.isNotEmpty()) onNumber(number.dropLast(1)) },
+                onClear = { onNumber("") },
+                onCall = {
+                    if (number.isBlank()) Dialing.lastDialled(ctx)?.let(onNumber) else Dialing.place(ctx, number)
+                },
+                onOpenSuggestion = { onOpenPerson(it.contact.number, it.contact.name) },
+                onCallSuggestion = { Dialing.place(ctx, it.contact.number) },
+                modifier = Modifier.weight(1f),
+            )
+        }
     }
+}
+
+/** Saved contacts plus names Google caller ID showed for numbers you have not saved. */
+private fun searchable(ctx: Context): List<ContactMatch> {
+    val contacts = ContactsRepo.allContacts(ctx, "", limit = 5000)
+    val saved = contacts.mapTo(HashSet()) { it.number.filter(Char::isDigit).takeLast(10) }
+    val google = CallerNames.all(ctx).filter { it.first !in saved }.map { (num, e) ->
+        ContactMatch(e.name, num, if (e.spam) "Spam, Google caller ID" else "Google caller ID", null)
+    }
+    return contacts + google
 }
 
 @Composable
@@ -142,7 +163,7 @@ private fun TabTitle(spec: StyleSpec, title: String) {
 }
 
 @Composable
-private fun AskPermission(spec: StyleSpec, text: String, perm: String, onGranted: () -> Unit) {
+internal fun AskPermission(spec: StyleSpec, text: String, perm: String, onGranted: () -> Unit) {
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) onGranted() }
     Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(text, color = spec.muted, fontFamily = spec.textFont, fontSize = 16.sp)
@@ -156,10 +177,12 @@ private fun AskPermission(spec: StyleSpec, text: String, perm: String, onGranted
 }
 
 @Composable
-private fun Initial(spec: StyleSpec, name: String, photo: ImageBitmap?) {
+internal fun Initial(spec: StyleSpec, name: String, photo: ImageBitmap?, spam: Boolean = false) {
     Box(Modifier.size(44.dp).clip(CircleShape).background(spec.ink.copy(alpha = 0.1f)), contentAlignment = Alignment.Center) {
         if (photo != null) {
             Image(photo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        } else if (spam) {
+            Icon(Glyphs.Shield, null, tint = Color(0xFFE5483B), modifier = Modifier.size(22.dp))
         } else {
             val ch = name.firstOrNull { it.isLetter() }?.uppercase()
             if (ch != null) Text(ch, color = spec.ink, fontFamily = spec.textFont, fontWeight = FontWeight.Bold, fontSize = 18.sp)
@@ -171,7 +194,7 @@ private fun Initial(spec: StyleSpec, name: String, photo: ImageBitmap?) {
 private data class RecentRow(val call: RecentCall, val name: String, val googleName: Boolean, val spam: Boolean)
 
 @Composable
-fun RecentsTab(spec: StyleSpec) {
+fun RecentsTab(spec: StyleSpec, onOpenPerson: (String, String?) -> Unit) {
     val ctx = LocalContext.current
     var reload by remember { mutableIntStateOf(0) }
     var rows by remember { mutableStateOf<List<RecentRow>?>(null) }
@@ -206,7 +229,7 @@ fun RecentsTab(spec: StyleSpec) {
             Text("No calls yet", color = spec.muted, fontFamily = spec.textFont, fontSize = 16.sp, modifier = Modifier.padding(24.dp))
         }
         LazyColumn(Modifier.fillMaxSize()) {
-            items(list, key = { it.call.date.toString() + it.call.number }) { row ->
+            items(list, key = { it.call.id }) { row ->
                 val r = row.call
                 val missed = r.type == CallLog.Calls.MISSED_TYPE || r.type == CallLog.Calls.REJECTED_TYPE
                 val kind = when (r.type) {
@@ -219,11 +242,14 @@ fun RecentsTab(spec: StyleSpec) {
                 }
                 val whenText = DateUtils.getRelativeTimeSpanString(r.date, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
                 Row(
-                    Modifier.fillMaxWidth().clickable(enabled = r.number.isNotBlank()) { Dialing.place(ctx, r.number) }
-                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                    Modifier.fillMaxWidth()
+                        .clickable(enabled = r.number.isNotBlank()) {
+                            onOpenPerson(r.number, if (row.googleName || r.name.isNullOrBlank()) null else row.name)
+                        }
+                        .padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Initial(spec, row.name, null)
+                    Initial(spec, row.name, null, spam = row.spam)
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
@@ -245,7 +271,7 @@ fun RecentsTab(spec: StyleSpec) {
                                 overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    if (r.number.isNotBlank()) Icon(Glyphs.Phone, "Call", tint = spec.ink, modifier = Modifier.size(22.dp))
+                    if (r.number.isNotBlank()) CallIcon(spec) { Dialing.place(ctx, r.number) }
                 }
             }
         }
@@ -253,7 +279,7 @@ fun RecentsTab(spec: StyleSpec) {
 }
 
 @Composable
-fun ContactsTab(spec: StyleSpec, settings: Settings) {
+fun ContactsTab(spec: StyleSpec, settings: Settings, onOpenPerson: (String, String?) -> Unit) {
     val ctx = LocalContext.current
     var query by remember { mutableStateOf("") }
     var allowed by remember { mutableStateOf(ContactsRepo.has(ctx, Manifest.permission.READ_CONTACTS)) }
@@ -295,7 +321,8 @@ fun ContactsTab(spec: StyleSpec, settings: Settings) {
             items(list, key = { it.name + it.number }) { c ->
                 val photo by produceImage(c.photoUri)
                 Row(
-                    Modifier.fillMaxWidth().clickable { Dialing.place(ctx, c.number) }.padding(horizontal = 20.dp, vertical = 10.dp),
+                    Modifier.fillMaxWidth().clickable { onOpenPerson(c.number, c.name) }
+                        .padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Initial(spec, c.name, photo)
@@ -305,15 +332,23 @@ fun ContactsTab(spec: StyleSpec, settings: Settings) {
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text("${c.label}, ${formatNumber(c.number)}", color = spec.muted, fontFamily = spec.textFont, fontSize = 13.sp, maxLines = 1)
                     }
-                    Icon(Glyphs.Phone, "Call", tint = spec.ink, modifier = Modifier.size(22.dp))
+                    CallIcon(spec) { Dialing.place(ctx, c.number) }
                 }
             }
         }
     }
 }
 
+/** The phone icon at the end of a row. The row itself opens the person's page. */
 @Composable
-private fun produceImage(uri: String?): androidx.compose.runtime.State<ImageBitmap?> {
+private fun CallIcon(spec: StyleSpec, onCall: () -> Unit) {
+    Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClick = onCall), contentAlignment = Alignment.Center) {
+        Icon(Glyphs.Phone, "Call", tint = spec.ink, modifier = Modifier.size(22.dp))
+    }
+}
+
+@Composable
+internal fun produceImage(uri: String?): androidx.compose.runtime.State<ImageBitmap?> {
     val ctx = LocalContext.current
     val state = remember(uri) { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(uri) {

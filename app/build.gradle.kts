@@ -12,12 +12,20 @@ android {
         applicationId = "app.dialerthemes"
         minSdk = 31
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
     }
 
     buildTypes {
-        release { isMinifyEnabled = false }
+        release {
+            // R8 shrinks and optimizes the code; Compose is much faster in a release build.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Signed with the local debug key so it installs over the earlier test build.
+            // Use a real upload key before publishing to Google Play.
+            signingConfig = signingConfigs.getByName("debug")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

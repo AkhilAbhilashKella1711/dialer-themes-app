@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,6 +13,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,11 +23,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -38,6 +43,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
@@ -45,24 +51,35 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.dialerthemes.data.ContactMatch
+import app.dialerthemes.data.ContactsRepo
+import app.dialerthemes.data.Suggestion
 import app.dialerthemes.ui.common.Glyphs
 import app.dialerthemes.ui.theme.Deco
 import app.dialerthemes.ui.theme.Fonts
 import app.dialerthemes.ui.theme.KeyShape
 import app.dialerthemes.ui.theme.StyleSpec
-import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val DIGITS = "123456789*0#"
 private val LETTERS = listOf("", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ", "", "+", "")
@@ -76,52 +93,55 @@ fun formatNumber(raw: String): String {
 fun DialerPad(
     spec: StyleSpec,
     number: String,
-    match: ContactMatch?,
+    suggestions: List<Suggestion>,
     onDigit: (Char) -> Unit,
     onLongDigit: (Char) -> Unit,
     onBackspace: () -> Unit,
     onClear: () -> Unit,
     onCall: () -> Unit,
-    onPickMatch: (ContactMatch) -> Unit,
+    onOpenSuggestion: (Suggestion) -> Unit,
+    onCallSuggestion: (Suggestion) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val start = spec.keyShape == KeyShape.GRID || spec.deco == Deco.TERMINAL
+    val exact = suggestions.firstOrNull { it.exact }
+    val others = suggestions.filter { !it.exact }
     Column(modifier.fillMaxSize()) {
-        Box(
-            Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp),
-            contentAlignment = if (start) Alignment.BottomStart else Alignment.BottomCenter,
-        ) {
-            Column(horizontalAlignment = if (start) Alignment.Start else Alignment.CenterHorizontally) {
+        Column(Modifier.weight(1f).fillMaxWidth()) {
+            if (others.isNotEmpty()) {
+                // Best match sits nearest the number; more matches scroll above it.
+                LazyColumn(Modifier.weight(1f).fillMaxWidth(), reverseLayout = true) {
+                    items(others, key = { it.contact.name + "|" + it.contact.number.filter(Char::isDigit).takeLast(10) }) { s ->
+                        SuggestionRow(spec, s, { onOpenSuggestion(s) }, { onCallSuggestion(s) })
+                    }
+                }
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                horizontalAlignment = if (start) Alignment.Start else Alignment.CenterHorizontally,
+            ) {
                 if (spec.deco == Deco.TERMINAL) {
-                    Text("~/phone \$ keypad", color = spec.muted, fontFamily = spec.textFont, fontSize = 13.sp)
-                    Spacer(Modifier.height(10.dp))
+                    Text("~/phone \$ keypad", color = spec.muted, fontFamily = spec.textFont, fontSize = 13.sp, maxLines = 1)
+                    Spacer(Modifier.height(6.dp))
                 }
-                val shown = formatNumber(number)
-                val size = when {
-                    shown.length > 16 -> spec.numberSize * 0.62f
-                    shown.length > 12 -> spec.numberSize * 0.8f
-                    else -> spec.numberSize
-                }
-                Text(
-                    text = if (number.isEmpty()) " " else spec.numberPrefix + shown,
-                    color = spec.ink, fontFamily = spec.numberFont, fontWeight = spec.numberWeight,
-                    fontSize = size, maxLines = 1, overflow = TextOverflow.Clip,
-                )
-                Spacer(Modifier.height(8.dp))
-                Box(Modifier.height(36.dp), contentAlignment = Alignment.Center) {
-                    if (match != null) {
+                NumberText(spec, if (number.isEmpty()) "" else spec.numberPrefix + formatNumber(number), start)
+                Box(Modifier.height(34.dp), contentAlignment = Alignment.Center) {
+                    if (exact != null) {
+                        val c = exact.contact
                         Text(
-                            text = (if (spec.deco == Deco.TERMINAL) "> match: " else "") + match.name + ", " + match.label.lowercase(),
-                            color = spec.muted, fontFamily = spec.textFont, fontSize = 15.sp, maxLines = 1,
+                            text = (if (spec.deco == Deco.TERMINAL) "> match: " else "") + c.name + ", " + c.label,
+                            color = spec.muted, fontFamily = spec.textFont, fontSize = if (spec.textFont == Fonts.vt323) 20.sp else 15.sp, maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.clip(RoundedCornerShape(18.dp)).clickable { onPickMatch(match) }
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.clip(RoundedCornerShape(18.dp)).clickable { onOpenSuggestion(exact) }
+                                .padding(horizontal = 12.dp, vertical = 5.dp),
                         )
                     }
                 }
             }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(6.dp))
         if (spec.keyShape == KeyShape.ROTARY) {
             RotaryDial(spec, onDigit, Modifier.align(Alignment.CenterHorizontally))
         } else {
@@ -130,6 +150,109 @@ fun DialerPad(
         Spacer(Modifier.height(18.dp))
         CallRow(spec, onCall, onBackspace, onClear)
         Spacer(Modifier.height(14.dp))
+    }
+}
+
+/**
+ * The typed number on one line. It never wraps: when the number is wider than the screen the
+ * text shrinks to fit, and if it is still too wide the start is cut and shown as "…".
+ */
+@Composable
+private fun NumberText(spec: StyleSpec, text: String, start: Boolean) {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val base = spec.numberSize
+    val style = TextStyle(
+        color = spec.ink, fontFamily = spec.numberFont, fontWeight = spec.numberWeight,
+        fontSize = base, lineHeight = base * 1.2f, textAlign = if (start) TextAlign.Start else TextAlign.Center,
+    )
+    val boxH = with(density) { (base * 1.25f).toDp() }
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().height(boxH),
+        contentAlignment = if (start) Alignment.CenterStart else Alignment.Center,
+    ) {
+        val maxPx = constraints.maxWidth
+        val fit = remember(text, maxPx, spec.id, density) {
+            fun width(t: String, st: TextStyle) = measurer.measure(t, st, softWrap = false, maxLines = 1).size.width
+            val w = width(text, style)
+            if (text.isEmpty() || w <= maxPx) {
+                style to text
+            } else {
+                val scale = (maxPx.toFloat() / w * 0.97f).coerceAtLeast(0.55f)
+                val small = style.copy(fontSize = base * scale, lineHeight = base * scale * 1.2f)
+                var keep = text.length
+                var shown = text
+                while (keep > 4 && width(shown, small) > maxPx) {
+                    keep--
+                    shown = "…" + text.takeLast(keep)
+                }
+                small to shown
+            }
+        }
+        Text(fit.second, style = fit.first, maxLines = 1, softWrap = false, modifier = Modifier.fillMaxWidth())
+    }
+}
+
+private fun highlighted(text: String, range: IntRange?, style: SpanStyle): AnnotatedString = buildAnnotatedString {
+    append(text)
+    if (range != null && range.first >= 0 && range.first <= range.last && range.last < text.length) {
+        addStyle(style, range.first, range.last + 1)
+    }
+}
+
+/** One matching contact under the number: name and number with the matched part marked. */
+@Composable
+private fun SuggestionRow(spec: StyleSpec, s: Suggestion, onOpen: () -> Unit, onCall: () -> Unit) {
+    val c = s.contact
+    val pixel = spec.textFont == Fonts.vt323
+    val mark = if (spec.navActive == spec.ink) SpanStyle(fontWeight = FontWeight.Bold, textDecoration = TextDecoration.Underline)
+    else SpanStyle(color = spec.navActive, fontWeight = FontWeight.Bold)
+    val spam = c.label.startsWith("Spam")
+    val squared = spec.keyShape == KeyShape.SQUARE || spec.keyShape == KeyShape.GRID
+    val shape: Shape = if (squared) RoundedCornerShape(minOf(spec.corner.value, 10f).dp) else CircleShape
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 20.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val ctx = LocalContext.current
+        val photo = remember(c.photoUri) { mutableStateOf<ImageBitmap?>(null) }
+        LaunchedEffect(c.photoUri) {
+            if (c.photoUri != null) photo.value = withContext(Dispatchers.IO) { ContactsRepo.loadImage(ctx, c.photoUri) }
+        }
+        Box(
+            Modifier.size(40.dp).clip(shape).background(spec.ink.copy(alpha = 0.1f))
+                .then(if (spec.keyBorderW > 0.dp) Modifier.border(1.dp, spec.keyBorder, shape) else Modifier),
+            contentAlignment = Alignment.Center,
+        ) {
+            val img = photo.value
+            val initial = c.name.firstOrNull { it.isLetter() }?.uppercase()
+            when {
+                img != null -> Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                spam -> Icon(Glyphs.Shield, null, tint = Color(0xFFE5483B), modifier = Modifier.size(20.dp))
+                initial != null ->
+                    Text(initial, color = spec.ink, fontFamily = spec.textFont, fontWeight = FontWeight.Bold, fontSize = if (pixel) 24.sp else 17.sp)
+                else -> Icon(Glyphs.Person, null, tint = spec.muted, modifier = Modifier.size(20.dp))
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                highlighted(c.name, s.nameMatch, mark), color = if (spam) Color(0xFFE5483B) else spec.ink,
+                fontFamily = spec.textFont, fontWeight = FontWeight.SemiBold, fontSize = if (pixel) 22.sp else 16.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            val prefix = c.label + ", "
+            Text(
+                highlighted(prefix + c.number, s.numberMatch?.let { (it.first + prefix.length)..(it.last + prefix.length) }, mark),
+                color = spec.muted, fontFamily = spec.textFont, fontSize = if (pixel) 18.sp else 13.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Box(
+            Modifier.size(40.dp).clip(if (squared) shape else CircleShape).background(spec.callFill).clickable(onClick = onCall),
+            contentAlignment = Alignment.Center,
+        ) { Icon(Glyphs.Phone, "Call " + c.name, tint = spec.callIcon, modifier = Modifier.size(18.dp)) }
     }
 }
 

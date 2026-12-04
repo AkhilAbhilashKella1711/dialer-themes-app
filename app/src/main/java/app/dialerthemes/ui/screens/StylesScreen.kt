@@ -114,8 +114,9 @@ private fun StyleCard(
                 if (tab == 0) {
                     Box(Modifier.fillMaxSize().background(spec.bg)) {
                         DialerPad(
-                            spec = spec, number = "4155550132", match = null,
-                            onDigit = {}, onLongDigit = {}, onBackspace = {}, onClear = {}, onCall = {}, onPickMatch = {},
+                            spec = spec, number = "4155550132", suggestions = emptyList(),
+                            onDigit = {}, onLongDigit = {}, onBackspace = {}, onClear = {}, onCall = {},
+                            onOpenSuggestion = {}, onCallSuggestion = {},
                             modifier = Modifier.padding(top = 40.dp, bottom = 20.dp),
                         )
                     }

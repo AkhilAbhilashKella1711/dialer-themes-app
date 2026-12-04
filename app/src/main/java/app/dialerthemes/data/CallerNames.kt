@@ -46,5 +46,9 @@ object CallerNames {
 
     fun clear(ctx: Context) = prefs(ctx).edit().clear().apply()
 
+    /** Every remembered number (last 10 digits) with its name. */
+    fun all(ctx: Context): List<Pair<String, Entry>> =
+        prefs(ctx).all.keys.mapNotNull { k -> get(ctx, k)?.let { k to it } }
+
     fun count(ctx: Context): Int = prefs(ctx).all.size
 }
