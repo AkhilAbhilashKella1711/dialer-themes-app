@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Place calls through Google Phone (Android Telecom). -->
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+    <!-- Contact names, photos and number matching on the keypad. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!-- Recents tab. -->
+    <uses-permission android:name="android.permission.READ_CALL_LOG" />
+    <!-- Know when a call stops ringing, so the layer can close. -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <!-- Fallback answer and end call when Google's buttons are not available. -->
+    <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
+    <!-- Draw the styled call screen on top of Google Phone's screen. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- Re-check setup after a restart. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <!-- Telephony is needed for calls, but listing it as optional keeps lint and tablets happy. -->
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
+
+    <queries>
+        <package android:name="com.google.android.dialer" />
+        <package android:name="com.google.android.contacts" />
+        <intent>
+            <action android:name="android.intent.action.SENDTO" />
+            <data android:scheme="smsto" />
+        </intent>
+    </queries>
+
+    <application
+        android:name=".App"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:label="Dialer Themes"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.DialerThemes">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.DIAL" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="tel" />
+            </intent-filter>
+        </activity>
+
+        <!-- Reads Google Phone's incoming call notification: caller name, spam label, photo, Answer and Decline. -->
+        <service
+            android:name=".call.CallNotificationListener"
+            android:exported="true"
+            android:label="Dialer Themes call screen"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <receiver
+            android:name=".system.BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".call.ReminderReceiver"
+            android:exported="false" />
+    </application>
+</manifest>

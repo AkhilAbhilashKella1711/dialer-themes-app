@@ -1,0 +1,323 @@
+package app.dialerthemes.ui.screens
+
+import android.Manifest
+import android.provider.CallLog
+import android.text.format.DateUtils
+import android.view.HapticFeedbackConstants
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import app.dialerthemes.call.Dialing
+import app.dialerthemes.data.CallerNames
+import app.dialerthemes.data.ContactMatch
+import app.dialerthemes.data.ContactsRepo
+import app.dialerthemes.data.RecentCall
+import app.dialerthemes.data.Settings
+import app.dialerthemes.ui.common.Glyphs
+import app.dialerthemes.ui.dialer.DialerPad
+import app.dialerthemes.ui.dialer.formatNumber
+import app.dialerthemes.ui.theme.Fonts
+import app.dialerthemes.ui.theme.StyleSpec
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+
+@Composable
+fun KeypadTab(spec: StyleSpec, number: String, onNumber: (String) -> Unit, problems: Int, onFix: () -> Unit) {
+    val ctx = LocalContext.current
+    val view = LocalView.current
+    val tones = remember { Dialing.Tones(ctx.applicationContext) }
+    DisposableEffect(Unit) { onDispose { tones.release() } }
+    var match by remember { mutableStateOf<ContactMatch?>(null) }
+    LaunchedEffect(number) {
+        if (number.count(Char::isDigit) < 3) { match = null; return@LaunchedEffect }
+        delay(150)
+        match = withContext(Dispatchers.IO) {
+            ContactsRepo.filter(ctx, number, 1).firstOrNull()
+                ?: CallerNames.get(ctx, number)?.takeIf { number.count(Char::isDigit) >= 7 }?.let {
+                    ContactMatch(it.name, number, if (it.spam) "Spam, Google caller ID" else "Google caller ID", null)
+                }
+        }
+    }
+    fun press(c: Char) {
+        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        tones.play(c)
+    }
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        if (problems > 0) SetupBanner(spec, problems, onFix)
+        DialerPad(
+            spec = spec,
+            number = number,
+            match = match,
+            onDigit = { c -> press(c); if (number.length < 40) onNumber(number + c) },
+            onLongDigit = { c ->
+                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                when {
+                    c == '0' -> if (number.length < 40) onNumber(number + '+')
+                    c == '1' && number.isEmpty() -> Dialing.voicemail(ctx)
+                    else -> onNumber(number + c)
+                }
+            },
+            onBackspace = { if (number.isNotEmpty()) onNumber(number.dropLast(1)) },
+            onClear = { onNumber("") },
+            onCall = {
+                if (number.isBlank()) Dialing.lastDialled(ctx)?.let(onNumber) else Dialing.place(ctx, number)
+            },
+            onPickMatch = { onNumber(it.number.filter { ch -> ch.isDigit() || ch == '+' || ch == '*' || ch == '#' }) },
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun SetupBanner(spec: StyleSpec, problems: Int, onFix: () -> Unit) {
+    Row(
+        Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
+            .background(Color(0xFFD93025)).clickable(onClick = onFix).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Glyphs.Shield, null, tint = Color.White, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(
+            if (problems == 1) "1 step left before calls use your style" else "$problems steps left before calls use your style",
+            color = Color.White, fontFamily = spec.textFont, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f),
+        )
+        Icon(Glyphs.Chevron, null, tint = Color.White, modifier = Modifier.size(18.dp))
+    }
+}
+
+@Composable
+private fun TabTitle(spec: StyleSpec, title: String) {
+    Text(
+        title, color = spec.ink, fontFamily = spec.numberFont, fontWeight = spec.numberWeight,
+        fontSize = if (spec.numberFont == Fonts.vt323) 44.sp else 32.sp,
+        modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 8.dp),
+    )
+}
+
+@Composable
+private fun AskPermission(spec: StyleSpec, text: String, perm: String, onGranted: () -> Unit) {
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) onGranted() }
+    Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(text, color = spec.muted, fontFamily = spec.textFont, fontSize = 16.sp)
+        Spacer(Modifier.height(14.dp))
+        Text(
+            "Allow", color = spec.callIcon, fontFamily = spec.textFont, fontWeight = FontWeight.Bold, fontSize = 16.sp,
+            modifier = Modifier.clip(RoundedCornerShape(50)).background(spec.callFill).clickable { launcher.launch(perm) }
+                .padding(horizontal = 28.dp, vertical = 12.dp),
+        )
+    }
+}
+
+@Composable
+private fun Initial(spec: StyleSpec, name: String, photo: ImageBitmap?) {
+    Box(Modifier.size(44.dp).clip(CircleShape).background(spec.ink.copy(alpha = 0.1f)), contentAlignment = Alignment.Center) {
+        if (photo != null) {
+            Image(photo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        } else {
+            val ch = name.firstOrNull { it.isLetter() }?.uppercase()
+            if (ch != null) Text(ch, color = spec.ink, fontFamily = spec.textFont, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            else Icon(Glyphs.Person, null, tint = spec.muted, modifier = Modifier.size(22.dp))
+        }
+    }
+}
+
+private data class RecentRow(val call: RecentCall, val name: String, val googleName: Boolean, val spam: Boolean)
+
+@Composable
+fun RecentsTab(spec: StyleSpec) {
+    val ctx = LocalContext.current
+    var reload by remember { mutableIntStateOf(0) }
+    var rows by remember { mutableStateOf<List<RecentRow>?>(null) }
+    var allowed by remember { mutableStateOf(ContactsRepo.has(ctx, Manifest.permission.READ_CALL_LOG)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        allowed = ContactsRepo.has(ctx, Manifest.permission.READ_CALL_LOG)
+        reload++
+    }
+    LaunchedEffect(reload, allowed) {
+        if (!allowed) return@LaunchedEffect
+        rows = withContext(Dispatchers.IO) {
+            ContactsRepo.recents(ctx).map { r ->
+                val contact = r.name?.takeIf { it.isNotBlank() }
+                val google = if (contact == null) CallerNames.get(ctx, r.number) else null
+                RecentRow(
+                    call = r,
+                    name = contact ?: google?.name ?: r.number.takeIf { it.isNotBlank() }?.let(::formatNumber) ?: "Private number",
+                    googleName = google != null,
+                    spam = google?.spam == true,
+                )
+            }
+        }
+    }
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        TabTitle(spec, "Recents")
+        if (!allowed) {
+            AskPermission(spec, "Allow call history to see your recent calls.", Manifest.permission.READ_CALL_LOG) { allowed = true }
+            return@Column
+        }
+        val list = rows ?: return@Column
+        if (list.isEmpty()) {
+            Text("No calls yet", color = spec.muted, fontFamily = spec.textFont, fontSize = 16.sp, modifier = Modifier.padding(24.dp))
+        }
+        LazyColumn(Modifier.fillMaxSize()) {
+            items(list, key = { it.call.date.toString() + it.call.number }) { row ->
+                val r = row.call
+                val missed = r.type == CallLog.Calls.MISSED_TYPE || r.type == CallLog.Calls.REJECTED_TYPE
+                val kind = when (r.type) {
+                    CallLog.Calls.OUTGOING_TYPE -> "Outgoing"
+                    CallLog.Calls.MISSED_TYPE -> "Missed"
+                    CallLog.Calls.REJECTED_TYPE -> "Declined"
+                    CallLog.Calls.BLOCKED_TYPE -> "Blocked"
+                    CallLog.Calls.VOICEMAIL_TYPE -> "Voicemail"
+                    else -> "Incoming"
+                }
+                val whenText = DateUtils.getRelativeTimeSpanString(r.date, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
+                Row(
+                    Modifier.fillMaxWidth().clickable(enabled = r.number.isNotBlank()) { Dialing.place(ctx, r.number) }
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Initial(spec, row.name, null)
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            row.name, color = if (missed) Color(0xFFE5483B) else spec.ink, fontFamily = spec.textFont,
+                            fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                if (r.type == CallLog.Calls.OUTGOING_TYPE) Glyphs.ArrowOut else Glyphs.ArrowIn, null,
+                                tint = if (missed) Color(0xFFE5483B) else spec.muted, modifier = Modifier.size(14.dp),
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            val extra = when {
+                                row.spam -> ", spam (Google caller ID)"
+                                row.googleName -> ", Google caller ID"
+                                else -> ""
+                            }
+                            Text("$kind, $whenText$extra", color = spec.muted, fontFamily = spec.textFont, fontSize = 13.sp, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    if (r.number.isNotBlank()) Icon(Glyphs.Phone, "Call", tint = spec.ink, modifier = Modifier.size(22.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ContactsTab(spec: StyleSpec, settings: Settings) {
+    val ctx = LocalContext.current
+    var query by remember { mutableStateOf("") }
+    var allowed by remember { mutableStateOf(ContactsRepo.has(ctx, Manifest.permission.READ_CONTACTS)) }
+    var list by remember { mutableStateOf<List<ContactMatch>>(emptyList()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { allowed = ContactsRepo.has(ctx, Manifest.permission.READ_CONTACTS) }
+    LaunchedEffect(query, allowed, settings.sortByLast, settings.lastNameFirst) {
+        if (!allowed) return@LaunchedEffect
+        delay(120)
+        list = withContext(Dispatchers.IO) { ContactsRepo.allContacts(ctx, query, settings.sortByLast, settings.lastNameFirst) }
+    }
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        TabTitle(spec, "Contacts")
+        if (!allowed) {
+            AskPermission(spec, "Allow contacts to see and call them here.", Manifest.permission.READ_CONTACTS) { allowed = true }
+            return@Column
+        }
+        Row(
+            Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(50))
+                .background(spec.ink.copy(alpha = 0.08f)).border(1.dp, spec.ink.copy(alpha = 0.12f), RoundedCornerShape(50))
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Glyphs.Search, null, tint = spec.muted, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(10.dp))
+            Box(Modifier.weight(1f)) {
+                if (query.isEmpty()) Text("Search contacts", color = spec.muted, fontFamily = spec.textFont, fontSize = 16.sp)
+                BasicTextField(
+                    value = query, onValueChange = { query = it }, singleLine = true,
+                    textStyle = TextStyle(color = spec.ink, fontFamily = spec.textFont, fontSize = 16.sp),
+                    cursorBrush = SolidColor(spec.ink), modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (query.isNotEmpty()) {
+                Icon(Glyphs.Close, "Clear", tint = spec.muted, modifier = Modifier.size(20.dp).clickable { query = "" })
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            items(list, key = { it.name + it.number }) { c ->
+                val photo by produceImage(c.photoUri)
+                Row(
+                    Modifier.fillMaxWidth().clickable { Dialing.place(ctx, c.number) }.padding(horizontal = 20.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Initial(spec, c.name, photo)
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(c.name, color = spec.ink, fontFamily = spec.textFont, fontWeight = FontWeight.Bold, fontSize = 17.sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${c.label}, ${formatNumber(c.number)}", color = spec.muted, fontFamily = spec.textFont, fontSize = 13.sp, maxLines = 1)
+                    }
+                    Icon(Glyphs.Phone, "Call", tint = spec.ink, modifier = Modifier.size(22.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun produceImage(uri: String?): androidx.compose.runtime.State<ImageBitmap?> {
+    val ctx = LocalContext.current
+    val state = remember(uri) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(uri) {
+        if (uri != null) state.value = withContext(Dispatchers.IO) { ContactsRepo.loadImage(ctx, uri) }
+    }
+    return state
+}

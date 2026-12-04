@@ -1,0 +1,104 @@
+package app.dialerthemes.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+enum class PhotoMode { FULL, ROUND, OFF }
+
+/**
+ * SWIPE and TAP mirror Google Phone's "Incoming call gesture" (Horizontal swipe, Single tap).
+ * SLIDE is the iPhone style: slide the knob right to answer.
+ */
+enum class Gesture { SWIPE, TAP, SLIDE }
+
+enum class AppTheme { SYSTEM, LIGHT, DARK }
+
+/** Android's default "Respond via SMS" replies, which Google Phone also starts with. */
+val DEFAULT_REPLIES = listOf(
+    "Can't talk now. What's up?",
+    "I'll call you right back.",
+    "I'll call you later.",
+    "Can't talk now. Call me later?",
+)
+
+data class Settings(
+    val layerEnabled: Boolean = true,
+    val dialerStyle: String = "ios",
+    val incomingStyle: String = "nothing",
+    val showPhoto: Boolean = true,
+    val photoMode: PhotoMode = PhotoMode.FULL,
+    val blurWhenLocked: Boolean = false,
+    val gesture: Gesture = Gesture.SWIPE,
+    val quickResponses: List<String> = DEFAULT_REPLIES,
+    val appTheme: AppTheme = AppTheme.SYSTEM,
+    /** Mirrors Google Phone's Assisted dialing: add the home country code when roaming. */
+    val assistedDialing: Boolean = true,
+    /** Mirror Google Phone's Display options: Sort by and Name format. */
+    val sortByLast: Boolean = false,
+    val lastNameFirst: Boolean = false,
+    val lastHealthCheck: Long = 0L,
+    val lastHealthOk: Boolean = false,
+)
+
+object Prefs {
+    private lateinit var sp: SharedPreferences
+    private val _state = MutableStateFlow(Settings())
+    val state: StateFlow<Settings> = _state
+
+    fun init(context: Context) {
+        if (::sp.isInitialized) return
+        sp = context.applicationContext.getSharedPreferences("settings", Context.MODE_PRIVATE)
+        _state.value = read()
+    }
+
+    fun update(block: (Settings) -> Settings) {
+        val next = block(_state.value)
+        _state.value = next
+        if (::sp.isInitialized) write(next)
+    }
+
+    private fun read(): Settings {
+        val d = Settings()
+        return Settings(
+            layerEnabled = sp.getBoolean("layerEnabled", d.layerEnabled),
+            dialerStyle = sp.getString("dialerStyle", d.dialerStyle) ?: d.dialerStyle,
+            incomingStyle = sp.getString("incomingStyle", d.incomingStyle) ?: d.incomingStyle,
+            showPhoto = sp.getBoolean("showPhoto", d.showPhoto),
+            photoMode = enumOr(sp.getString("photoMode", null), d.photoMode),
+            blurWhenLocked = sp.getBoolean("blurWhenLocked", d.blurWhenLocked),
+            gesture = enumOr(sp.getString("gesture", null), d.gesture),
+            quickResponses = sp.getString("quickResponses", null)
+                ?.split('\n')?.filter { it.isNotBlank() }?.ifEmpty { null } ?: d.quickResponses,
+            appTheme = enumOr(sp.getString("appTheme", null), d.appTheme),
+            assistedDialing = sp.getBoolean("assistedDialing", d.assistedDialing),
+            sortByLast = sp.getBoolean("sortByLast", d.sortByLast),
+            lastNameFirst = sp.getBoolean("lastNameFirst", d.lastNameFirst),
+            lastHealthCheck = sp.getLong("lastHealthCheck", 0L),
+            lastHealthOk = sp.getBoolean("lastHealthOk", false),
+        )
+    }
+
+    private fun write(s: Settings) {
+        sp.edit()
+            .putBoolean("layerEnabled", s.layerEnabled)
+            .putString("dialerStyle", s.dialerStyle)
+            .putString("incomingStyle", s.incomingStyle)
+            .putBoolean("showPhoto", s.showPhoto)
+            .putString("photoMode", s.photoMode.name)
+            .putBoolean("blurWhenLocked", s.blurWhenLocked)
+            .putString("gesture", s.gesture.name)
+            .putString("quickResponses", s.quickResponses.joinToString("\n"))
+            .putString("appTheme", s.appTheme.name)
+            .putBoolean("assistedDialing", s.assistedDialing)
+            .putBoolean("sortByLast", s.sortByLast)
+            .putBoolean("lastNameFirst", s.lastNameFirst)
+            .putLong("lastHealthCheck", s.lastHealthCheck)
+            .putBoolean("lastHealthOk", s.lastHealthOk)
+            .apply()
+    }
+
+    private inline fun <reified E : Enum<E>> enumOr(name: String?, fallback: E): E =
+        name?.let { n -> enumValues<E>().firstOrNull { it.name == n } } ?: fallback
+}

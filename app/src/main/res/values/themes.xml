@@ -1,0 +1,6 @@
+<resources>
+    <style name="Theme.DialerThemes" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@android:color/white</item>
+    </style>
+    <color name="launcher_bg">#FF5A1F</color>
+</resources>
