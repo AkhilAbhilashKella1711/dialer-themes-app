@@ -10,6 +10,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.telecom.TelecomManager
 import androidx.core.app.NotificationManagerCompat
+import app.dialerthemes.call.CallButtonsService
 import app.dialerthemes.call.CallNotificationListener
 import app.dialerthemes.call.CallNotificationParser
 import app.dialerthemes.data.ContactsRepo
@@ -45,6 +46,7 @@ object Health {
         val googleIsDefault = defaultDialer == CallNotificationParser.GOOGLE_DIALER
         val listener = NotificationManagerCompat.getEnabledListenerPackages(ctx).contains(pkg)
         val overlay = Settings.canDrawOverlays(ctx)
+        val buttons = CallButtonsService.isOn(ctx)
         val battery = ctx.getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(pkg) == true
         val perms = RUNTIME_PERMISSIONS.all { ContactsRepo.has(ctx, it) }
 
@@ -73,6 +75,13 @@ object Health {
                 "Display over other apps is off",
                 overlay, Fix.SETTINGS_INTENT,
                 Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$pkg")),
+            ),
+            Check(
+                "buttons", "Call buttons",
+                "On: mute, speaker, keypad, hold and record work from the styled screen",
+                "Off: some call buttons open Google's screen instead",
+                buttons, Fix.SETTINGS_INTENT,
+                CallButtonsService.settingsIntents(ctx).first(),
             ),
             Check(
                 "battery", "Battery",

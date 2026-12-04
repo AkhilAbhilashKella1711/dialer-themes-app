@@ -30,11 +30,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -42,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import app.dialerthemes.call.OverlayController
 import app.dialerthemes.data.CallBus
 import app.dialerthemes.data.Prefs
+import app.dialerthemes.data.SAME_AS_KEYPAD
 import app.dialerthemes.data.Settings
 import app.dialerthemes.ui.common.Glyphs
 import app.dialerthemes.ui.common.ScaledPreview
@@ -70,13 +73,32 @@ fun StylesTab(settings: Settings, tab: Int, onTab: (Int) -> Unit, onPreview: () 
             modifier = Modifier.fillMaxSize(),
         ) {
             if (tab == 1) {
+                val linked = settings.incomingStyle == SAME_AS_KEYPAD
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Column {
                         Text(
                             "The caller's name, spam label and photo on this screen come from Google Phone.",
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                                .clickable { Prefs.update { it.copy(incomingStyle = if (linked) it.dialerStyle else SAME_AS_KEYPAD) } }
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Same as keypad", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "Calls use your keypad style, ${Styles.byId(settings.dialerStyle).name}. Pick a style below to use a different one.",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Switch(checked = linked, onCheckedChange = { on ->
+                                Prefs.update { it.copy(incomingStyle = if (on) SAME_AS_KEYPAD else it.dialerStyle) }
+                            })
+                        }
+                        Spacer(Modifier.height(6.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             FilledTonalButton(onClick = onPreview) { Text("Preview") }
                             OutlinedButton(onClick = {
@@ -88,7 +110,7 @@ fun StylesTab(settings: Settings, tab: Int, onTab: (Int) -> Unit, onPreview: () 
                 }
             }
             items(Styles.all, key = { it.id }) { spec ->
-                val selected = if (tab == 0) settings.dialerStyle == spec.id else settings.incomingStyle == spec.id
+                val selected = if (tab == 0) settings.dialerStyle == spec.id else settings.callStyle == spec.id
                 StyleCard(spec, selected, tab, settings, photo) {
                     Prefs.update { if (tab == 0) it.copy(dialerStyle = spec.id) else it.copy(incomingStyle = spec.id) }
                 }
@@ -153,7 +175,7 @@ private fun StyleCard(
 fun IncomingPreview(settings: Settings, onClose: () -> Unit) {
     val photo = remember { samplePhoto() }
     IncomingScreen(
-        spec = Styles.byId(settings.incomingStyle), call = CallBus.sample(photo), settings = settings, locked = false,
+        spec = Styles.byId(settings.callStyle), call = CallBus.sample(photo), settings = settings, locked = false,
         onAnswer = onClose, onDecline = onClose, onMessage = { onClose() }, onRemind = onClose, onExtra = { onClose() },
         onShowGoogle = onClose,
     )

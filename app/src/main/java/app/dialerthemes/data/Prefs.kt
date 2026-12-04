@@ -23,10 +23,16 @@ val DEFAULT_REPLIES = listOf(
     "Can't talk now. Call me later?",
 )
 
+/** Call screen style value meaning "use the keypad style". */
+const val SAME_AS_KEYPAD = "same"
+
 data class Settings(
     val layerEnabled: Boolean = true,
+    /** Show the styled screen during calls too (calls you place, and calls after you answer). */
+    val inCallEnabled: Boolean = true,
     val dialerStyle: String = "ios",
-    val incomingStyle: String = "nothing",
+    /** A style id, or [SAME_AS_KEYPAD] so calls follow the keypad style. Read [callStyle] to draw. */
+    val incomingStyle: String = SAME_AS_KEYPAD,
     val showPhoto: Boolean = true,
     val photoMode: PhotoMode = PhotoMode.FULL,
     val blurWhenLocked: Boolean = false,
@@ -40,7 +46,10 @@ data class Settings(
     val lastNameFirst: Boolean = false,
     val lastHealthCheck: Long = 0L,
     val lastHealthOk: Boolean = false,
-)
+) {
+    /** The style the call screens draw with. */
+    val callStyle: String get() = if (incomingStyle == SAME_AS_KEYPAD) dialerStyle else incomingStyle
+}
 
 object Prefs {
     private lateinit var sp: SharedPreferences
@@ -63,8 +72,12 @@ object Prefs {
         val d = Settings()
         return Settings(
             layerEnabled = sp.getBoolean("layerEnabled", d.layerEnabled),
+            inCallEnabled = sp.getBoolean("inCallEnabled", d.inCallEnabled),
             dialerStyle = sp.getString("dialerStyle", d.dialerStyle) ?: d.dialerStyle,
-            incomingStyle = sp.getString("incomingStyle", d.incomingStyle) ?: d.incomingStyle,
+            incomingStyle = (sp.getString("incomingStyle", d.incomingStyle) ?: d.incomingStyle).let {
+                // Up to 1.1 the call style defaulted to "nothing" on its own; a style never changed now follows the keypad.
+                if (!sp.contains("callStyleLinked") && it == "nothing") SAME_AS_KEYPAD else it
+            },
             showPhoto = sp.getBoolean("showPhoto", d.showPhoto),
             photoMode = enumOr(sp.getString("photoMode", null), d.photoMode),
             blurWhenLocked = sp.getBoolean("blurWhenLocked", d.blurWhenLocked),
@@ -83,8 +96,10 @@ object Prefs {
     private fun write(s: Settings) {
         sp.edit()
             .putBoolean("layerEnabled", s.layerEnabled)
+            .putBoolean("inCallEnabled", s.inCallEnabled)
             .putString("dialerStyle", s.dialerStyle)
             .putString("incomingStyle", s.incomingStyle)
+            .putBoolean("callStyleLinked", true)
             .putBoolean("showPhoto", s.showPhoto)
             .putString("photoMode", s.photoMode.name)
             .putBoolean("blurWhenLocked", s.blurWhenLocked)

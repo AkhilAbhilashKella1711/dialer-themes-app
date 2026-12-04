@@ -76,6 +76,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -255,18 +256,29 @@ private fun TopRow(spec: StyleSpec, call: IncomingCall, ink: Color, muted: Color
 }
 
 @Composable
-private fun CallerName(spec: StyleSpec, name: String, ink: Color, start: Boolean) {
+internal fun CallerName(spec: StyleSpec, name: String, ink: Color, start: Boolean) {
     val shown = if (spec.nameUpper) name.uppercase() else name
-    val size = when {
+    val base = when {
         shown.length > 22 -> spec.nameSize * 0.6f
         shown.length > 14 -> spec.nameSize * 0.78f
         else -> spec.nameSize
     }
-    Text(
-        shown, color = ink, fontFamily = spec.nameFont, fontWeight = spec.nameWeight, fontSize = size,
-        lineHeight = size * 1.05f, textAlign = if (start) TextAlign.Start else TextAlign.Center,
-        maxLines = 3, overflow = TextOverflow.Ellipsis,
-    )
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val maxPx = constraints.maxWidth
+        // Shrink until the longest word fits on one line, so a name never breaks inside a word.
+        val size = remember(shown, maxPx, spec.id, base) {
+            val longest = shown.split(' ').maxByOrNull { it.length } ?: shown
+            val w = measurer.measure(longest, TextStyle(fontFamily = spec.nameFont, fontWeight = spec.nameWeight, fontSize = base)).size.width
+            if (w <= maxPx || w == 0) base else base * (maxPx.toFloat() / w * 0.96f).coerceAtLeast(0.4f)
+        }
+        Text(
+            shown, color = ink, fontFamily = spec.nameFont, fontWeight = spec.nameWeight, fontSize = size,
+            lineHeight = size * 1.05f, textAlign = if (start) TextAlign.Start else TextAlign.Center,
+            maxLines = 3, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
 }
 
 @Composable
@@ -297,7 +309,7 @@ fun Avatar(spec: StyleSpec, name: String, photo: ImageBitmap?, size: Dp, generic
 }
 
 @Composable
-private fun Badge(text: String, fill: Color, font: androidx.compose.ui.text.font.FontFamily) {
+internal fun Badge(text: String, fill: Color, font: androidx.compose.ui.text.font.FontFamily) {
     Row(
         Modifier.clip(RoundedCornerShape(50)).background(fill).padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -513,7 +525,7 @@ private fun TapControls(spec: StyleSpec, ink: Color, onAnswer: () -> Unit, onDec
 }
 
 @Composable
-private fun RoundButton(spec: StyleSpec, label: String, fill: Color, icon: Color, turn: Float, ink: Color, onClick: () -> Unit) {
+internal fun RoundButton(spec: StyleSpec, label: String, fill: Color, icon: Color, turn: Float, ink: Color, onClick: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         var m = Modifier.size(78.dp).clip(CircleShape).background(fill)
         if (spec.controlBorderW > 0.dp) m = m.border(spec.controlBorderW, spec.controlBorder, CircleShape)
@@ -531,7 +543,7 @@ private fun RoundButton(spec: StyleSpec, label: String, fill: Color, icon: Color
 }
 
 @Composable
-private fun WideButton(
+internal fun WideButton(
     spec: StyleSpec, label: String, fill: Color, icon: Color, turn: Float, shape: Shape, modifier: Modifier, onClick: () -> Unit,
 ) {
     var m = modifier.height(70.dp)
@@ -592,7 +604,7 @@ private fun Color.luminance(): Float = 0.2126f * red + 0.7152f * green + 0.0722f
 
 /** Background art for styles that have it, drawn behind the caller details. */
 @Composable
-private fun DecoLayer(spec: StyleSpec) {
+internal fun DecoLayer(spec: StyleSpec) {
     when (spec.deco) {
         Deco.NOTHING_RINGS -> Canvas(Modifier.fillMaxSize()) {
             val c = Offset(size.width / 2f, 210.dp.toPx())

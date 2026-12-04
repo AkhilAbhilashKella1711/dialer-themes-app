@@ -48,5 +48,11 @@ object Glyphs {
     val Block by lazy { icon("M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM5.6 5.6l12.8 12.8", false) }
     val Trash by lazy { icon("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6", false) }
     val PersonAdd by lazy { icon("M10 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM3 21c1-4 3.5-6 7-6 1.2 0 2.3.2 3.2.7M18 14v6M15 17h6", false) }
+    val Speaker by lazy { icon("M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12", false) }
+    val Mic by lazy { icon("M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3", false) }
+    val Pause by lazy { icon("M8 5v14M16 5v14", false, 3f) }
+    val Record by lazy { icon("M12 18a6 6 0 1 0 0-12 6 6 0 0 0 0 12z", true) }
+    val MicOff by lazy { icon("M3 3l18 18M9 9v3a3 3 0 0 0 5.1 2.1M15 9.3V6a3 3 0 0 0-5.9-.8M5 11a7 7 0 0 0 11.1 5.7M19 11a7 7 0 0 1-.7 3M12 18v3", false) }
+    val ChevronDown by lazy { icon("M5 9l7 7 7-7", false, 2.2f) }
     val Open by lazy { icon("M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5", false) }
 }

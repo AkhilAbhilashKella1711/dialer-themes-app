@@ -13,6 +13,8 @@ import android.telecom.TelecomManager
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.drawable.toBitmap
+import app.dialerthemes.data.ActiveCall
+import app.dialerthemes.data.CallButton
 import app.dialerthemes.data.ContactsRepo
 import app.dialerthemes.data.ExtraAction
 import app.dialerthemes.data.IncomingCall
@@ -42,6 +44,11 @@ object CallNotificationParser {
     private val ANSWER_RX = Regex("answer|accept|pick up", RegexOption.IGNORE_CASE)
     private val DECLINE_RX = Regex("decline|reject|dismiss|hang up|end call", RegexOption.IGNORE_CASE)
     private val NUMBER_RX = Regex("^[+()\\d\\s.-]{5,}$")
+    private val HANG_UP_RX = Regex("hang up|end call|disconnect", RegexOption.IGNORE_CASE)
+    private val CONNECTED_RX = Regex("ongoing|active|in call|on call|connected", RegexOption.IGNORE_CASE)
+
+    /** When each call was first seen connected, for the timer when the phone app shows none. */
+    private val firstConnected = HashMap<String, Long>()
 
     fun isDialerPackage(ctx: Context, pkg: String): Boolean {
         if (pkg in KNOWN_DIALERS) return true
@@ -105,6 +112,70 @@ object CallNotificationParser {
             answer = answerPi ?: answerAction?.actionIntent,
             decline = declinePi ?: declineAction?.actionIntent,
             extraActions = extras,
+            sourcePackage = sbn.packageName,
+        )
+    }
+
+    /**
+     * Turns the phone app's call-in-progress notification into an [ActiveCall]: a call you placed
+     * (dialing or connected) or one you answered. Returns null for ringing calls, for Google's
+     * Call Screen (its own screen must stay visible), and for any other notification.
+     */
+    fun parseOngoing(ctx: Context, sbn: StatusBarNotification): ActiveCall? {
+        if (!isDialerPackage(ctx, sbn.packageName)) return null
+        val n = sbn.notification ?: return null
+        val ex = n.extras ?: return null
+        val type = ex.getInt(Notification.EXTRA_CALL_TYPE, Notification.CallStyle.CALL_TYPE_UNKNOWN)
+        if (type == Notification.CallStyle.CALL_TYPE_INCOMING || type == Notification.CallStyle.CALL_TYPE_SCREENING) return null
+        val actions = n.actions?.toList().orEmpty()
+        val hangUpAction = actions.firstOrNull { HANG_UP_RX.containsMatchIn(it.title ?: "") }
+        if (type != Notification.CallStyle.CALL_TYPE_ONGOING) {
+            // Phone apps that do not use CallStyle: an ongoing call alert with a hang-up button and no answer button.
+            val ongoing = n.flags and Notification.FLAG_ONGOING_EVENT != 0
+            val ringing = actions.any { ANSWER_RX.containsMatchIn(it.title ?: "") }
+            if (n.category != Notification.CATEGORY_CALL || !ongoing || hangUpAction == null || ringing) return null
+        }
+        val hangUpPi: PendingIntent? = ex.parcel(Notification.EXTRA_HANG_UP_INTENT)
+
+        val person: Person? = ex.parcel(Notification.EXTRA_CALL_PERSON)
+        val title = ex.getCharSequence(Notification.EXTRA_TITLE)?.toString()
+        val text = ex.getCharSequence(Notification.EXTRA_TEXT)?.toString()
+        val sub = ex.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()
+        val name = person?.name?.toString()?.takeIf { it.isNotBlank() }
+            ?: title?.takeIf { it.isNotBlank() }
+            ?: "Unknown caller"
+        val number = person?.uri?.takeIf { it.startsWith("tel:") }?.removePrefix("tel:")
+            ?.let { android.net.Uri.decode(it) }
+            ?: name.takeIf { NUMBER_RX.matches(it) }
+        val status = listOfNotNull(text, sub).firstOrNull { it.isNotBlank() && it != name }
+
+        // Phone apps show the call timer as a chronometer counting from the connect time.
+        val chrono = ex.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER, false) && n.`when` > 0
+        val connectedAt = when {
+            chrono -> n.`when`
+            status != null && CONNECTED_RX.containsMatchIn(status) -> firstConnected.getOrPut(sbn.key) { System.currentTimeMillis() }
+            else -> null
+        }
+        if (firstConnected.size > 20) firstConnected.clear()
+
+        val photo = iconBitmap(ctx, person?.icon)
+            ?: iconBitmap(ctx, n.getLargeIcon())
+            ?: ContactsRepo.photoForNumber(ctx, number)
+        val buttons = actions
+            .filter { it !== hangUpAction && it.actionIntent != null && !it.title.isNullOrBlank() }
+            .map { CallButton(it.title.toString(), it.actionIntent) }
+
+        return ActiveCall(
+            key = sbn.key,
+            name = name,
+            number = number,
+            photo = photo,
+            isSpam = listOfNotNull(name, text, sub).any { it.contains("spam", ignoreCase = true) },
+            status = status,
+            connectedAt = connectedAt,
+            hangUp = hangUpPi ?: hangUpAction?.actionIntent,
+            open = n.contentIntent,
+            buttons = buttons,
             sourcePackage = sbn.packageName,
         )
     }

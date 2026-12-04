@@ -7,6 +7,7 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.telephony.TelephonyCallback
 import android.telephony.TelephonyManager
+import app.dialerthemes.data.ActiveCall
 import app.dialerthemes.data.CallBus
 import app.dialerthemes.data.CallerNames
 import app.dialerthemes.data.ContactsRepo
@@ -37,8 +38,10 @@ class CallNotificationListener : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) = handlePosted(sbn)
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
-        val cur = CallBus.current.value ?: return
-        if (!cur.isSample && cur.key == sbn.key) close()
+        val cur = CallBus.current.value
+        if (cur != null && !cur.isSample && cur.key == sbn.key) close()
+        val active = CallBus.active.value
+        if (active != null && !active.isSample && active.key == sbn.key) closeActive()
     }
 
     private fun handlePosted(sbn: StatusBarNotification) {
@@ -49,11 +52,15 @@ class CallNotificationListener : NotificationListenerService() {
             CallerNames.put(this, number, name, name.contains("spam", ignoreCase = true))
         }
         val cur = CallBus.current.value
-        if (CallNotificationParser.isNonRingingCall(sbn)) {
+        val call = CallNotificationParser.parse(this, sbn)
+        if (call == null) {
+            // Not ringing: answered, being screened, a call you placed, or not a call at all.
             if (cur != null && !cur.isSample && cur.key == sbn.key) close()
+            val active = CallNotificationParser.parseOngoing(this, sbn)
+            if (active != null) showActive(active)
+            else if (CallBus.active.value?.key == sbn.key) closeActive()
             return
         }
-        val call = CallNotificationParser.parse(this, sbn) ?: return
         if (CallerNames.isRealName(call.name) && lastRing?.name != call.name) {
             lastRing = Ring(call.name, call.isSpam, call.number, System.currentTimeMillis())
             CallerNames.put(this, call.number, call.name, call.isSpam)
@@ -69,6 +76,26 @@ class CallNotificationListener : NotificationListenerService() {
         OverlayController.hide()
     }
 
+    private fun showActive(call: ActiveCall) {
+        val s = Prefs.state.value
+        if (!s.layerEnabled || !s.inCallEnabled) return
+        val prev = CallBus.active.value
+        // A new call starts on the full screen; updates to the same call keep the current size.
+        if (prev == null || prev.key != call.key) {
+            CallBus.compact.value = false
+            CallButtonsService.reset()
+        }
+        CallBus.active.value = call
+        OverlayController.show(this)
+    }
+
+    private fun closeActive() {
+        CallBus.active.value = null
+        CallBus.compact.value = false
+        CallButtonsService.reset()
+        OverlayController.hide()
+    }
+
     private fun registerCallState() {
         if (telephonyCallback != null || !ContactsRepo.has(this, Manifest.permission.READ_PHONE_STATE)) return
         val tm = getSystemService(TelephonyManager::class.java) ?: return
@@ -78,7 +105,11 @@ class CallNotificationListener : NotificationListenerService() {
                     val cur = CallBus.current.value
                     if (cur != null && !cur.isSample) close()
                 }
-                if (state == TelephonyManager.CALL_STATE_IDLE) linkNameToCallLog()
+                if (state == TelephonyManager.CALL_STATE_IDLE) {
+                    val active = CallBus.active.value
+                    if (active != null && !active.isSample) closeActive()
+                    linkNameToCallLog()
+                }
             }
         }
         runCatching {

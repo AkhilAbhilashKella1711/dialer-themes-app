@@ -70,6 +70,7 @@ import app.dialerthemes.data.DEFAULT_REPLIES
 import app.dialerthemes.data.Gesture
 import app.dialerthemes.data.PhotoMode
 import app.dialerthemes.data.Prefs
+import app.dialerthemes.data.SAME_AS_KEYPAD
 import app.dialerthemes.data.Settings
 import app.dialerthemes.system.GoogleSettings
 import app.dialerthemes.system.Health
@@ -112,7 +113,13 @@ fun SettingsTab(
 
         section("Look")
         item { NavRow("Keypad style", Styles.byId(settings.dialerStyle).name) { onStyles(0) } }
-        item { NavRow("Call screen style", Styles.byId(settings.incomingStyle).name) { onStyles(1) } }
+        item {
+            NavRow(
+                "Call screen style",
+                if (settings.incomingStyle == SAME_AS_KEYPAD) "Same as keypad (${Styles.byId(settings.dialerStyle).name})"
+                else Styles.byId(settings.callStyle).name,
+            ) { onStyles(1) }
+        }
         item {
             Choice(
                 "App theme", "Like Google Phone's Display options, Theme",
@@ -126,6 +133,12 @@ fun SettingsTab(
                 "Use the styled call screen", "Off: calls show Google Phone's own screen",
                 settings.layerEnabled,
             ) { v -> Prefs.update { it.copy(layerEnabled = v) } }
+        }
+        item {
+            Toggle(
+                "Style calls in progress", "Calls you make, and calls after you answer. Its buttons press Google Phone's own (turn on Call buttons in Stay ready).",
+                settings.inCallEnabled,
+            ) { v -> Prefs.update { it.copy(inCallEnabled = v) } }
         }
         item {
             NavRow(
@@ -143,7 +156,7 @@ fun SettingsTab(
         }
         item { NavRow("Quick responses", "${settings.quickResponses.size} replies", onClick = onQuickResponses) }
         item {
-            NavRow("Show a test call", "Shows the call screen over everything for 15 seconds") {
+            NavRow("Show a test call", "Shows the call screen over everything. Answer it to see the in-call screen.") {
                 if (OverlayController.canShow(ctx)) OverlayController.showTest(ctx)
                 else Toast.makeText(ctx, "First allow Display over other apps in Stay ready", Toast.LENGTH_LONG).show()
             }
@@ -345,14 +358,26 @@ fun StayReadyPage(settings: Settings, checks: List<Health.Check>, onRefresh: () 
                                 Health.Fix.PERMISSIONS -> permLauncher.launch(Health.RUNTIME_PERMISSIONS)
                                 Health.Fix.SETTINGS_INTENT -> openFirst(
                                     ctx, c.intent,
-                                    if (c.id == "listener") Intent(SysSettings.ACTION_NOTIFICATION_LISTENER_SETTINGS) else null,
+                                    when (c.id) {
+                                        "listener" -> Intent(SysSettings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                                        "buttons" -> Intent(SysSettings.ACTION_ACCESSIBILITY_SETTINGS)
+                                        else -> null
+                                    },
                                     Health.appDetails(ctx),
                                 )
                             }
                         }) { Text("Fix") }
                     }
                 }
-                if (c.id == "listener" && !c.ok) {
+                if (c.id == "buttons" && !c.ok) {
+                    Text(
+                        "Opens Accessibility. Tap Dialer Themes call buttons and turn it on. It only presses Google Phone's " +
+                            "call buttons while you are on a call.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 46.dp, bottom = 6.dp),
+                    )
+                }
+                if ((c.id == "listener" || c.id == "buttons") && !c.ok) {
                     Text(
                         "If the switch is greyed out: open App info, tap the menu in the top corner, then Allow restricted settings. " +
                             "Android does this for apps installed from a file.",
@@ -393,7 +418,7 @@ fun StayReadyPage(settings: Settings, checks: List<Health.Check>, onRefresh: () 
 @Composable
 fun CallerPhotoPage(settings: Settings, onBack: () -> Unit) {
     val photo = remember { samplePhoto() }
-    val spec = Styles.byId(settings.incomingStyle)
+    val spec = Styles.byId(settings.callStyle)
     SubPage("Caller photo", onBack) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             Toggle("Show caller photo", "While a call is ringing", settings.showPhoto) { v -> Prefs.update { it.copy(showPhoto = v) } }

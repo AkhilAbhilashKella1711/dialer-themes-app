@@ -102,7 +102,7 @@ fun AppRoot(dialNumber: MutableState<String?>, openStayReady: MutableState<Boole
     val styled = (sub == Sub.NONE && (tab == Tab.KEYPAD || tab == Tab.RECENTS || tab == Tab.CONTACTS)) || sub == Sub.PERSON
     val previewing = sub == Sub.PREVIEW
     val lightBars = when {
-        previewing -> Styles.byId(settings.incomingStyle).inInk.luminance() < 0.5f
+        previewing -> Styles.byId(settings.callStyle).inInk.luminance() < 0.5f
         styled -> spec.ink.luminance() < 0.5f
         else -> !dark
     }

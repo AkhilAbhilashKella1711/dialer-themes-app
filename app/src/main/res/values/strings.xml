@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="call_buttons_label">Dialer Themes call buttons</string>
+    <string name="call_buttons_description">Lets the styled call screen use Google Phone\'s own call buttons: mute, speaker, keypad, add call, hold and record. It only reads and presses buttons in Google Phone\'s call screen, while you are on a call. It does not read anything in other apps.</string>
+</resources>

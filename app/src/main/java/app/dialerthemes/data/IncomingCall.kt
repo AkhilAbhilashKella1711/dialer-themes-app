@@ -27,8 +27,52 @@ data class IncomingCall(
     val isSample: Boolean = false,
 )
 
+/** One button from the phone app's call-in-progress alert, for example "Speaker" or "Mute". */
+data class CallButton(val title: String, val intent: PendingIntent?)
+
+/**
+ * A call in progress (one you placed, or one you answered), as the phone app describes it in its
+ * ongoing call notification. [connectedAt] is when the call connected, for the timer; it is null
+ * while the call is still dialing. [open] opens the phone app's own in-call screen.
+ */
+data class ActiveCall(
+    val key: String,
+    val name: String,
+    val number: String?,
+    val photo: ImageBitmap?,
+    val isSpam: Boolean,
+    val status: String?,
+    val connectedAt: Long?,
+    val hangUp: PendingIntent?,
+    val open: PendingIntent?,
+    val buttons: List<CallButton>,
+    val sourcePackage: String,
+    val isSample: Boolean = false,
+)
+
 object CallBus {
     val current = MutableStateFlow<IncomingCall?>(null)
+
+    /** The call in progress, shown on the styled in-call screen. */
+    val active = MutableStateFlow<ActiveCall?>(null)
+
+    /** True when the in-call screen is shrunk to a small bar so the phone app's controls can be used. */
+    val compact = MutableStateFlow(false)
+
+    fun sampleActive(photo: ImageBitmap?) = ActiveCall(
+        key = "sample-active",
+        name = "Maya Patel",
+        number = "+14155550132",
+        photo = photo,
+        isSpam = false,
+        status = null,
+        connectedAt = System.currentTimeMillis(),
+        hangUp = null,
+        open = null,
+        buttons = listOf(CallButton("Speaker", null), CallButton("Mute", null)),
+        sourcePackage = "sample",
+        isSample = true,
+    )
 
     fun sample(photo: ImageBitmap?) = IncomingCall(
         key = "sample",

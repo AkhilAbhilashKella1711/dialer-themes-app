@@ -69,6 +69,21 @@
             </intent-filter>
         </service>
 
+        <!-- Presses Google Phone's own in-call buttons (mute, speaker, keypad, hold, add call, record)
+             behind the styled call screen, and reads whether they are on. Only acts in the phone app. -->
+        <service
+            android:name=".call.CallButtonsService"
+            android:exported="true"
+            android:label="@string/call_buttons_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/call_buttons_service" />
+        </service>
+
         <receiver
             android:name=".system.BootReceiver"
             android:exported="true">
