@@ -15,6 +15,7 @@ import android.telephony.TelephonyManager
 import android.widget.Toast
 import android.telecom.PhoneAccount
 import android.telecom.TelecomManager
+import app.dialerthemes.BuildConfig
 import app.dialerthemes.data.ActiveCall
 import app.dialerthemes.data.CallerNames
 import app.dialerthemes.data.CallerPhotos
@@ -35,6 +36,7 @@ object Dialing {
         if (ContactsRepo.has(ctx, Manifest.permission.CALL_PHONE)) {
             try {
                 ctx.startActivity(Intent(Intent.ACTION_CALL, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                CallRecorder.placedHere(number)
                 coverOutgoing(ctx, number)
                 return
             } catch (_: ActivityNotFoundException) {
@@ -94,6 +96,9 @@ object Dialing {
 
     /** The last number you dialled, as Google Phone fills it in when you press Call on an empty keypad. */
     fun lastDialled(ctx: Context): String? {
+        if (BuildConfig.PLAY) {
+            return ContactsRepo.recents(ctx).firstOrNull { it.type == CallLog.Calls.OUTGOING_TYPE && it.number.isNotBlank() }?.number
+        }
         if (!ContactsRepo.has(ctx, Manifest.permission.READ_CALL_LOG)) return null
         return runCatching { CallLog.Calls.getLastOutgoingCall(ctx) }.getOrNull()?.takeIf { it.isNotBlank() }
     }

@@ -40,6 +40,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import app.dialerthemes.data.CallHistory
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -68,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import app.dialerthemes.BuildConfig
 import app.dialerthemes.call.Dialing
 import app.dialerthemes.data.CallerNames
 import app.dialerthemes.data.CallerPhotos
@@ -153,14 +156,17 @@ fun PersonScreen(spec: StyleSpec, number: String, nameHint: String?, onBack: () 
     val scope = rememberCoroutineScope()
     var reload by remember { mutableIntStateOf(0) }
     var person by remember { mutableStateOf<Person?>(null) }
-    var logAllowed by remember { mutableStateOf(ContactsRepo.has(ctx, Manifest.permission.READ_CALL_LOG)) }
+    // The Play build keeps its own list of calls, so it needs no call log permission.
+    fun logReadable() = BuildConfig.PLAY || ContactsRepo.has(ctx, Manifest.permission.READ_CALL_LOG)
+    var logAllowed by remember { mutableStateOf(logReadable()) }
     var showAll by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<String?>(null) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        logAllowed = ContactsRepo.has(ctx, Manifest.permission.READ_CALL_LOG)
+        logAllowed = logReadable()
         reload++
     }
-    LaunchedEffect(number, reload, logAllowed) {
+    val added by CallHistory.changes.collectAsState()
+    LaunchedEffect(number, reload, logAllowed, added) {
         person = withContext(Dispatchers.IO) { loadPerson(ctx, number, nameHint) }
     }
 
@@ -221,12 +227,16 @@ fun PersonScreen(spec: StyleSpec, number: String, nameHint: String?, onBack: () 
             "calls" -> Confirm(
                 spec,
                 title = "Delete call history?",
-                text = "This deletes ${callsText(person?.history?.size ?: 0)} with ${person?.name} from this phone's call history, " +
-                    "so they also disappear from Google Phone.",
+                text = if (BuildConfig.PLAY) {
+                    "This deletes ${callsText(person?.history?.size ?: 0)} with ${person?.name} from this app. Google Phone keeps its own call history."
+                } else {
+                    "This deletes ${callsText(person?.history?.size ?: 0)} with ${person?.name} from this phone's call history, " +
+                        "so they also disappear from Google Phone."
+                },
                 onDismiss = { confirm = null },
             ) {
                 confirm = null
-                if (ContactsRepo.has(ctx, Manifest.permission.WRITE_CALL_LOG)) deleteCalls()
+                if (BuildConfig.PLAY || ContactsRepo.has(ctx, Manifest.permission.WRITE_CALL_LOG)) deleteCalls()
                 else callLogWrite.launch(Manifest.permission.WRITE_CALL_LOG)
             }
             "contact" -> Confirm(

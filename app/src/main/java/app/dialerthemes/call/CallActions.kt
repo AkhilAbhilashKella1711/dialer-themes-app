@@ -26,6 +26,7 @@ object CallActions {
 
     fun answer(ctx: Context, call: IncomingCall) {
         if (!call.isSample) {
+            CallRecorder.answeredHere()
             val sent = call.answer?.let { fire(ctx, it) } ?: false
             if (!sent) telecomAnswer(ctx)
             // Go straight to the styled in-call screen, so Google's own screen does not show in between.
@@ -120,6 +121,7 @@ object CallActions {
 
     fun decline(ctx: Context, call: IncomingCall) {
         if (!call.isSample) {
+            CallRecorder.declinedHere()
             val sent = call.decline?.let { fire(ctx, it) } ?: false
             if (!sent) telecomEnd(ctx)
         }

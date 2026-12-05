@@ -85,6 +85,7 @@ class CallNotificationListener : NotificationListenerService() {
             // Not ringing: answered, being screened, a call you placed, or not a call at all.
             if (cur != null && !cur.isSample && cur.key == sbn.key) close()
             val active = CallNotificationParser.parseOngoing(this, sbn)
+            active?.let(CallRecorder::onOngoingAlert)
             if (active != null) showActive(active)
             else if (CallBus.active.value?.key == sbn.key) closeActive()
             return
@@ -94,6 +95,7 @@ class CallNotificationListener : NotificationListenerService() {
             CallerNames.put(this, call.number, call.name, call.isSpam)
         }
         Log.i(TAG, "ringing call alert from ${sbn.packageName}")
+        CallRecorder.onRingingAlert(call.name, call.number)
         if (!Prefs.state.value.layerEnabled) return
         if (OverlayController.isDismissed(call.key) || OverlayController.ringDismissed) return
         CallBus.current.value = call
@@ -140,6 +142,7 @@ class CallNotificationListener : NotificationListenerService() {
                 onPhoneState(state, phoneNumber)
             }
         }
+        CallRecorder.listenerStarted()
         runCatching {
             tm.listen(listener, PhoneStateListener.LISTEN_CALL_STATE)
             callState = listener
@@ -149,6 +152,7 @@ class CallNotificationListener : NotificationListenerService() {
     private fun onPhoneState(state: Int, phoneNumber: String?) {
         Log.i(TAG, "phone state $state")
         phoneState = state
+        CallRecorder.onState(this, state, phoneNumber)
         when (state) {
             TelephonyManager.CALL_STATE_RINGING -> {
                 ringNumber = phoneNumber.orEmpty()
@@ -176,18 +180,21 @@ class CallNotificationListener : NotificationListenerService() {
     /**
      * The styled ringing screen, from the number alone, until Google Phone's call alert arrives with
      * its own name, spam label and buttons. Answer and Decline use Android's own answer and end call
-     * until then, so it needs that permission and the call log one (which gives the number).
+     * until then, so it needs that permission. Without the call log permission (always so in the Play
+     * build) Android gives no number, and the screen says "Incoming call" until the alert names the caller.
      */
     private fun earlyRing(number: String) {
         if (!Prefs.state.value.layerEnabled || !OverlayController.canShow(this)) return
         if (CallBus.current.value != null || CallBus.active.value != null) return
-        if (!ContactsRepo.has(this, Manifest.permission.ANSWER_PHONE_CALLS) || !ContactsRepo.has(this, Manifest.permission.READ_CALL_LOG)) return
-        val key = "ringing:$number"
+        if (!ContactsRepo.has(this, Manifest.permission.ANSWER_PHONE_CALLS)) return
+        // Without a number each ring gets its own key, so closing one does not hide the next.
+        val key = "ringing:" + number.ifBlank { "unknown-" + System.currentTimeMillis() }
         if (OverlayController.isDismissed(key)) return
         val contact = ContactsRepo.lookupContact(this, number)
         val known = if (contact == null) CallerNames.get(this, number) else null
         val name = contact?.name?.takeIf { it.isNotBlank() } ?: known?.name
-            ?: number.takeIf { it.isNotBlank() }?.let(::formatNumber) ?: "Private number"
+            ?: number.takeIf { it.isNotBlank() }?.let(::formatNumber)
+            ?: if (ContactsRepo.has(this, Manifest.permission.READ_CALL_LOG)) "Private number" else "Incoming call"
         val dialer = runCatching { getSystemService(TelecomManager::class.java)?.defaultDialerPackage }.getOrNull().orEmpty()
         OverlayController.showEarlyRing(
             this,

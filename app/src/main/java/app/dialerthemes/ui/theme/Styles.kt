@@ -9,6 +9,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.dialerthemes.BuildConfig
 
 enum class KeyShape { CIRCLE, PILL, SQUARE, OPEN, GRID, ROTARY }
 
@@ -81,7 +82,7 @@ private fun s(c: Long) = Brush.verticalGradient(listOf(Color(c), Color(c)))
 object Styles {
     val all: List<StyleSpec> = listOf(
         StyleSpec(
-            id = "ios", name = "iOS style",
+            id = "ios", name = if (BuildConfig.PLAY) "Pebble" else "iOS style",
             bg = s(0xFFFFFFFF), thumbBg = Color(0xFFFFFFFF), ink = Color.Black, muted = Color(0xFF8E8E93),
             keyShape = KeyShape.CIRCLE, keyFill = Color(0xFFE5E5EA),
             digitFont = Fonts.inter, digitWeight = FontWeight.Normal, digitSize = 34.sp,
@@ -94,7 +95,7 @@ object Styles {
             knobFill = Color.White, knobIcon = Color(0xFF34C759), avatarFill = Color(0x40FFFFFF), avatarInk = Color.White,
         ),
         StyleSpec(
-            id = "nothing", name = "Nothing style",
+            id = "nothing", name = if (BuildConfig.PLAY) "Dot Matrix" else "Nothing style",
             bg = s(0xFF000000), thumbBg = Color.Black, ink = Color.White, muted = Color(0xFF8A8A8A),
             keyShape = KeyShape.CIRCLE, keyFill = Color.Black, keyBorder = Color(0xFF262626), keyBorderW = 1.dp,
             digitFont = Fonts.doto, digitWeight = FontWeight.Black, digitSize = 36.sp,
@@ -108,7 +109,7 @@ object Styles {
             deco = Deco.NOTHING_RINGS,
         ),
         StyleSpec(
-            id = "oneui", name = "One UI style",
+            id = "oneui", name = if (BuildConfig.PLAY) "Calm" else "One UI style",
             bg = s(0xFFFFFFFF), thumbBg = Color(0xFFF2F3F5), ink = Color(0xFF111111), muted = Color(0xFF7A7F87),
             keyShape = KeyShape.OPEN, keyFill = Color.Transparent,
             digitFont = Fonts.roboto, digitWeight = FontWeight.Normal, digitSize = 32.sp,

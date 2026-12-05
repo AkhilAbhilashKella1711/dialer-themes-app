@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -127,8 +128,10 @@ fun DialerPad(
     Column(modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).fillMaxWidth()) {
             if (others.isNotEmpty()) {
-                // Best match sits nearest the number; more matches scroll above it.
-                LazyColumn(Modifier.weight(1f).fillMaxWidth(), reverseLayout = true) {
+                // Best match at the top; more matches scroll below it. Each new digit starts again from the top.
+                val listState = rememberLazyListState()
+                LaunchedEffect(number) { listState.scrollToItem(0) }
+                LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState) {
                     items(others, key = { it.contact.name + "|" + it.contact.number.filter(Char::isDigit).takeLast(10) }) { s ->
                         SuggestionRow(spec, s, { onOpenSuggestion(s) }, { onCallSuggestion(s) })
                     }

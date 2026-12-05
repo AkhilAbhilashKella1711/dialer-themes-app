@@ -1,19 +1,56 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// The Google Play upload key lives outside the repo. Its properties file (storeFile, storePassword,
+// keyAlias, keyPassword) is found through the DIALER_THEMES_UPLOAD env var or the default path below.
+val uploadProps = Properties().apply {
+    val f = file(System.getenv("DIALER_THEMES_UPLOAD") ?: "${System.getProperty("user.home")}/.dialer-themes/upload.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+
 android {
     namespace = "app.dialerthemes"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "app.dialerthemes"
         minSdk = 31
-        targetSdk = 35
-        versionCode = 7
-        versionName = "1.6"
+        targetSdk = 36
+        versionCode = 8
+        versionName = "1.7"
+    }
+
+    signingConfigs {
+        if (uploadProps.getProperty("storeFile") != null) {
+            create("upload") {
+                storeFile = file(uploadProps.getProperty("storeFile"))
+                storePassword = uploadProps.getProperty("storePassword")
+                keyAlias = uploadProps.getProperty("keyAlias")
+                keyPassword = uploadProps.getProperty("keyPassword")
+            }
+        }
+    }
+
+    // full: the GitHub build. Recents and call history read Android's call log.
+    // play: the Google Play build. Play allows the call log only for the default phone app, so it
+    // keeps its own list of calls for Recents and call history, and has no battery optimization request.
+    flavorDimensions += "store"
+    productFlavors {
+        create("full") {
+            dimension = "store"
+            buildConfigField("boolean", "PLAY", "false")
+            signingConfig = signingConfigs.getByName("debug")
+        }
+        create("play") {
+            dimension = "store"
+            buildConfigField("boolean", "PLAY", "true")
+            signingConfig = signingConfigs.findByName("upload") ?: signingConfigs.getByName("debug")
+        }
     }
 
     buildTypes {
@@ -22,9 +59,8 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Signed with the local debug key so it installs over the earlier test build.
-            // Use a real upload key before publishing to Google Play.
-            signingConfig = signingConfigs.getByName("debug")
+            // Signing comes from the flavor: full uses the local debug key so it installs over
+            // earlier GitHub builds; play uses the upload key when it is present.
         }
     }
     compileOptions {
@@ -32,7 +68,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
 }
 
 dependencies {

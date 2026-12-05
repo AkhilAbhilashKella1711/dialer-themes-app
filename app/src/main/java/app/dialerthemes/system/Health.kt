@@ -10,6 +10,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.telecom.TelecomManager
 import androidx.core.app.NotificationManagerCompat
+import app.dialerthemes.BuildConfig
 import app.dialerthemes.call.CallButtonsService
 import app.dialerthemes.call.CallNotificationListener
 import app.dialerthemes.call.CallNotificationParser
@@ -22,7 +23,8 @@ object Health {
     val RUNTIME_PERMISSIONS: Array<String> = buildList {
         add(Manifest.permission.CALL_PHONE)
         add(Manifest.permission.READ_CONTACTS)
-        add(Manifest.permission.READ_CALL_LOG)
+        // The Play build has no call log: Play allows it only for the default phone app.
+        if (!BuildConfig.PLAY) add(Manifest.permission.READ_CALL_LOG)
         add(Manifest.permission.READ_PHONE_STATE)
         add(Manifest.permission.ANSWER_PHONE_CALLS)
         if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
@@ -55,7 +57,7 @@ object Health {
         val battery = ctx.getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(pkg) == true
         val perms = RUNTIME_PERMISSIONS.all { ContactsRepo.has(ctx, it) }
 
-        return listOf(
+        return listOfNotNull(
             Check(
                 "google", "Google Phone handles calls",
                 if (googleIsDefault) "Google Phone is your phone app" else "Your phone app is ${defaultDialer ?: "unknown"}",
@@ -94,10 +96,10 @@ object Health {
                 "Unrestricted, so battery saver cannot stop it",
                 "Battery saver is limiting the app",
                 battery, Fix.SETTINGS_INTENT,
-                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$pkg")),
+                batteryIntent(pkg),
             ),
             Check(
-                "perms", "Phone, contacts and call log",
+                "perms", if (BuildConfig.PLAY) "Phone and contacts" else "Phone, contacts and call log",
                 "Allowed",
                 "Phone or contacts permission is missing",
                 perms, Fix.PERMISSIONS, null,

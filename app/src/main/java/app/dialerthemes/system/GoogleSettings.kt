@@ -8,6 +8,7 @@ import android.provider.Settings
 import android.telecom.TelecomManager
 import android.telephony.TelephonyManager
 import android.widget.Toast
+import app.dialerthemes.BuildConfig
 import app.dialerthemes.call.CallNotificationParser
 
 /**
@@ -60,7 +61,8 @@ object GoogleSettings {
         ) { ctx -> ctx.getSystemService(TelecomManager::class.java)?.createManageBlockedNumbersIntent() },
         Item(
             "Incoming call gesture", "Horizontal swipe or Single tap",
-            "Set the same choice in this app: Incoming call gesture. This app also offers Slide, the iPhone way.",
+            "Set the same choice in this app: Incoming call gesture. This app also offers Slide" +
+                if (BuildConfig.PLAY) "." else ", the iPhone way.",
             Use.MIRRORED,
         ) { googleSettings() },
         Item(

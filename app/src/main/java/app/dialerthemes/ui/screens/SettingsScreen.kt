@@ -30,6 +30,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -61,6 +62,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import app.dialerthemes.BuildConfig
+import app.dialerthemes.call.CallButtonsService
 import app.dialerthemes.call.Dialing
 import app.dialerthemes.call.OverlayController
 import app.dialerthemes.data.AppTheme
@@ -139,7 +142,8 @@ fun SettingsTab(
         }
         item {
             Toggle(
-                "Style calls in progress", "Calls you make, and calls after you answer. Its buttons press Google Phone's own (optional: turn on Call buttons in Stay ready).",
+                "Style calls in progress",
+                "Calls you make, and calls after you answer. Its buttons press Google Phone's own (optional: turn on Call buttons in Stay ready).",
                 settings.inCallEnabled,
             ) { v -> Prefs.update { it.copy(inCallEnabled = v) } }
         }
@@ -153,7 +157,9 @@ fun SettingsTab(
         }
         item {
             Choice(
-                "Incoming call gesture", "Swipe and Tap match Google Phone's choices. Slide is the iPhone way: slide right to answer.",
+                "Incoming call gesture",
+                "Swipe and Tap match Google Phone's choices. " +
+                    if (BuildConfig.PLAY) "Slide: slide right to answer." else "Slide is the iPhone way: slide right to answer.",
                 listOf("Swipe", "Tap", "Slide"), settings.gesture.ordinal,
             ) { i -> Prefs.update { it.copy(gesture = Gesture.entries[i]) } }
         }
@@ -338,6 +344,16 @@ fun SubPage(title: String, onBack: () -> Unit, content: @Composable () -> Unit) 
 fun StayReadyPage(settings: Settings, checks: List<Health.Check>, onRefresh: () -> Unit, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { onRefresh() }
+    var askButtons by remember { mutableStateOf(false) }
+    if (askButtons) {
+        CallButtonsDisclosure(
+            onAgree = {
+                askButtons = false
+                openFirst(ctx, *CallButtonsService.settingsIntents(ctx), Health.appDetails(ctx))
+            },
+            onDecline = { askButtons = false },
+        )
+    }
     SubPage("Stay ready", onBack) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
             Text(
@@ -368,6 +384,8 @@ fun StayReadyPage(settings: Settings, checks: List<Health.Check>, onRefresh: () 
                     }
                     if (!c.ok) {
                         FilledTonalButton(onClick = {
+                            // Call buttons uses Accessibility: explain it and get consent first.
+                            if (c.id == "buttons") { askButtons = true; return@FilledTonalButton }
                             when (c.fix) {
                                 Health.Fix.PERMISSIONS -> permLauncher.launch(Health.RUNTIME_PERMISSIONS)
                                 Health.Fix.SETTINGS_INTENT -> openFirst(
@@ -519,3 +537,43 @@ fun QuickResponsesPage(settings: Settings, onBack: () -> Unit) {
         }
     }
 }
+
+/**
+ * Google Play's required disclosure for the Accessibility service, shown before Android's
+ * Accessibility settings open. Nothing opens unless the user agrees, and it shows again each time.
+ */
+@Composable
+private fun CallButtonsDisclosure(onAgree: () -> Unit, onDecline: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDecline,
+        title = { Text("Turn on Call buttons?") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    "Call buttons uses Android's Accessibility service. It makes the buttons on this app's call screen " +
+                        "work by pressing the same buttons on Google Phone's call screen behind it.",
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "What it reads: only Google Phone's screens. During a call it reads Google Phone's call buttons, " +
+                        "their labels and whether each is on, and which Google Phone screen is in front.",
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "What it does: it presses a Google Phone button only when you tap that button here. It also lets " +
+                        "this app show its ringing screen above Google Phone's call banner.",
+                )
+                Spacer(Modifier.height(10.dp))
+                Text("It does not read other apps or what you type. Nothing it reads is saved or sent anywhere; this app has no internet access.")
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "If you agree, Android's Accessibility settings open. Tap Dialer Themes call buttons and turn it on.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = onAgree) { Text("Agree and continue") } },
+        dismissButton = { TextButton(onClick = onDecline) { Text("No thanks") } },
+    )
+}
+

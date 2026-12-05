@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.ContextCompat
+import app.dialerthemes.BuildConfig
 
 data class ContactMatch(val name: String, val number: String, val label: String, val photoUri: String?)
 
@@ -134,7 +135,9 @@ object ContactsRepo {
         }.getOrNull()
     }
 
+    /** Newest first. The Play build has no call log, so it shows the app's own list. */
     fun recents(ctx: Context, limit: Int = 200): List<RecentCall> {
+        if (BuildConfig.PLAY) return CallHistory.all(ctx, limit)
         if (!has(ctx, Manifest.permission.READ_CALL_LOG)) return emptyList()
         val out = ArrayList<RecentCall>()
         runCatching {
@@ -188,8 +191,9 @@ object ContactsRepo {
     fun historyFor(ctx: Context, numbers: List<String>): List<RecentCall> =
         recents(ctx, 2000).filter { r -> numbers.any { sameNumber(r.number, it) } }
 
-    /** Deletes call log entries. Needs WRITE_CALL_LOG. Returns how many were deleted. */
+    /** Deletes call log entries (the app's own list in the Play build). Needs WRITE_CALL_LOG. Returns how many were deleted. */
     fun deleteCalls(ctx: Context, ids: List<Long>): Int {
+        if (BuildConfig.PLAY) return CallHistory.delete(ctx, ids)
         if (ids.isEmpty() || !has(ctx, Manifest.permission.WRITE_CALL_LOG)) return 0
         return runCatching {
             ctx.contentResolver.delete(CallLog.Calls.CONTENT_URI, CallLog.Calls._ID + " IN (" + ids.joinToString(",") + ")", null)

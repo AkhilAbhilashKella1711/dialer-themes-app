@@ -2,6 +2,9 @@ package app.dialerthemes.ui.screens
 
 import android.Manifest
 import android.content.Context
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
 import android.provider.CallLog
 import android.text.format.DateUtils
 import android.view.HapticFeedbackConstants
@@ -25,12 +28,14 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -54,7 +59,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import app.dialerthemes.BuildConfig
 import app.dialerthemes.call.Dialing
+import app.dialerthemes.data.CallHistory
 import app.dialerthemes.data.CallerNames
 import app.dialerthemes.data.ContactMatch
 import app.dialerthemes.data.ContactSearch
@@ -213,23 +220,39 @@ fun RecentsTab(spec: StyleSpec, onOpenPerson: (String, String?) -> Unit) {
     val ctx = LocalContext.current
     var reload by remember { mutableIntStateOf(0) }
     var rows by remember { mutableStateOf<List<RecentRow>?>(null) }
-    var allowed by remember { mutableStateOf(ContactsRepo.has(ctx, Manifest.permission.READ_CALL_LOG)) }
+    // The Play build keeps its own list of calls, so it needs no call log permission.
+    fun logAllowed() = BuildConfig.PLAY || ContactsRepo.has(ctx, Manifest.permission.READ_CALL_LOG)
+    var allowed by remember { mutableStateOf(logAllowed()) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        allowed = ContactsRepo.has(ctx, Manifest.permission.READ_CALL_LOG)
+        allowed = logAllowed()
         reload++
     }
-    LaunchedEffect(reload, allowed) {
+    val added by CallHistory.changes.collectAsState()
+    // Android writes a call to its call log a moment after the call ends, often after this screen
+    // is back in front, so the list also reloads whenever the call log changes.
+    DisposableEffect(allowed) {
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) { reload++ }
+        }
+        val watching = !BuildConfig.PLAY && allowed && runCatching {
+            ctx.contentResolver.registerContentObserver(CallLog.Calls.CONTENT_URI, true, observer)
+        }.isSuccess
+        onDispose { if (watching) ctx.contentResolver.unregisterContentObserver(observer) }
+    }
+    LaunchedEffect(reload, allowed, added) {
         if (!allowed) return@LaunchedEffect
         rows = withContext(Dispatchers.IO) {
             // The call log often has no contact name, so look each number up in contacts once.
             val people = HashMap<String, Pair<String?, String?>?>()
             ContactsRepo.recents(ctx).map { r ->
                 val person = CallerNames.key(r.number)?.let { k -> people.getOrPut(k) { ContactsRepo.nameAndThumb(ctx, r.number) } }
-                val contact = person?.first?.takeIf { it.isNotBlank() } ?: r.name?.takeIf { it.isNotBlank() }
+                // The call log's name is the saved contact's; the Play build's own list keeps the name the call alert showed.
+                val logged = r.name?.takeIf { it.isNotBlank() }
+                val contact = person?.first?.takeIf { it.isNotBlank() } ?: logged.takeIf { !BuildConfig.PLAY }
                 val google = if (contact == null) CallerNames.get(ctx, r.number) else null
                 RecentRow(
                     call = r,
-                    name = contact ?: google?.name ?: r.number.takeIf { it.isNotBlank() }?.let(::formatNumber) ?: "Private number",
+                    name = contact ?: google?.name ?: logged ?: r.number.takeIf { it.isNotBlank() }?.let(::formatNumber) ?: "Private number",
                     saved = contact != null,
                     googleName = google != null,
                     spam = google?.spam == true,
@@ -246,9 +269,18 @@ fun RecentsTab(spec: StyleSpec, onOpenPerson: (String, String?) -> Unit) {
         }
         val list = rows ?: return@Column
         if (list.isEmpty()) {
-            Text("No calls yet", color = spec.muted, fontFamily = spec.textFont, fontSize = 16.sp, modifier = Modifier.padding(24.dp))
+            Text(
+                if (BuildConfig.PLAY) "No calls yet. Your calls show here from now on." else "No calls yet",
+                color = spec.muted, fontFamily = spec.textFont, fontSize = 16.sp, modifier = Modifier.padding(24.dp),
+            )
         }
-        LazyColumn(Modifier.fillMaxSize()) {
+        // A new call is added above the rows on screen, and the list keeps those rows in place, so the
+        // new call would sit just out of view. When the list was at the top, it moves up to show it.
+        val listState = rememberLazyListState()
+        LaunchedEffect(list.firstOrNull()?.call?.id) {
+            if (listState.firstVisibleItemIndex <= 1) listState.scrollToItem(0)
+        }
+        LazyColumn(Modifier.fillMaxSize(), state = listState) {
             items(list, key = { it.call.id }) { row ->
                 val r = row.call
                 val missed = r.type == CallLog.Calls.MISSED_TYPE || r.type == CallLog.Calls.REJECTED_TYPE
