@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.drawable.toBitmap
 import app.dialerthemes.data.ActiveCall
 import app.dialerthemes.data.CallButton
+import app.dialerthemes.data.CallerPhotos
 import app.dialerthemes.data.ContactsRepo
 import app.dialerthemes.data.ExtraAction
 import app.dialerthemes.data.IncomingCall
@@ -96,6 +97,7 @@ object CallNotificationParser {
         val photo = iconBitmap(ctx, person?.icon)
             ?: iconBitmap(ctx, n.getLargeIcon())
             ?: ContactsRepo.photoForNumber(ctx, number)
+            ?: CallerPhotos.get(ctx, number)
 
         val extras = actions
             .filter { it !== answerAction && it !== declineAction && it.actionIntent != null && !it.title.isNullOrBlank() }
@@ -161,6 +163,7 @@ object CallNotificationParser {
         val photo = iconBitmap(ctx, person?.icon)
             ?: iconBitmap(ctx, n.getLargeIcon())
             ?: ContactsRepo.photoForNumber(ctx, number)
+            ?: CallerPhotos.get(ctx, number)
         val buttons = actions
             .filter { it !== hangUpAction && it.actionIntent != null && !it.title.isNullOrBlank() }
             .map { CallButton(it.title.toString(), it.actionIntent) }
@@ -197,6 +200,20 @@ object CallNotificationParser {
     fun isNonRingingCall(sbn: StatusBarNotification): Boolean {
         val type = sbn.notification?.extras?.getInt(Notification.EXTRA_CALL_TYPE, 0) ?: 0
         return type == Notification.CallStyle.CALL_TYPE_ONGOING || type == Notification.CallStyle.CALL_TYPE_SCREENING
+    }
+
+    /**
+     * The caller's number and the photo in a call alert from the phone app (contact photo,
+     * Calling card or Google caller ID), when the alert has both. Used to keep the photo for
+     * Recents, Contacts and the keypad.
+     */
+    fun photoOf(ctx: Context, sbn: StatusBarNotification): Pair<String, ImageBitmap>? {
+        val n = sbn.notification ?: return null
+        val person: Person = n.extras?.parcel(Notification.EXTRA_CALL_PERSON) ?: return null
+        val number = person.uri?.takeIf { it.startsWith("tel:") }?.removePrefix("tel:")
+            ?.let { android.net.Uri.decode(it) } ?: return null
+        val photo = iconBitmap(ctx, person.icon) ?: iconBitmap(ctx, n.getLargeIcon()) ?: return null
+        return number to photo
     }
 
     private fun iconBitmap(ctx: Context, icon: Icon?): ImageBitmap? {

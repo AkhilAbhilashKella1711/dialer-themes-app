@@ -70,6 +70,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import app.dialerthemes.call.Dialing
 import app.dialerthemes.data.CallerNames
+import app.dialerthemes.data.CallerPhotos
 import app.dialerthemes.data.ContactMatch
 import app.dialerthemes.data.ContactsRepo
 import app.dialerthemes.data.RecentCall
@@ -106,7 +107,8 @@ private fun loadPerson(ctx: Context, number: String, nameHint: String?): Person 
         ?: google?.name
         ?: nameHint?.takeIf { CallerNames.isRealName(it) }
         ?: formatNumber(number)
-    return Person(info, name, google, phones, history, info?.photoUri?.let { ContactsRepo.loadImage(ctx, it) })
+    val photo = info?.photoUri?.let { ContactsRepo.loadImage(ctx, it) } ?: CallerPhotos.get(ctx, number)
+    return Person(info, name, google, phones, history, photo)
 }
 
 /** Text size that also works for the pixel font, which draws much smaller than others. */
@@ -246,8 +248,7 @@ private fun callsText(n: Int) = if (n == 1) "1 call" else "$n calls"
 @Composable
 private fun Header(spec: StyleSpec, p: Person, number: String) {
     val spam = p.google?.spam == true
-    val squared = spec.keyShape == KeyShape.SQUARE || spec.keyShape == KeyShape.GRID
-    val shape: Shape = if (squared) RoundedCornerShape(minOf(spec.corner.value * 2, 24f).dp) else CircleShape
+    val shape: Shape = CircleShape
     Column(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier.size(104.dp).clip(shape).background(if (spam) Red.copy(alpha = 0.14f) else spec.ink.copy(alpha = 0.1f))

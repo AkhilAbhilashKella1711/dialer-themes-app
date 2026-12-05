@@ -13,6 +13,10 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -20,10 +24,15 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.dialerthemes.data.CallerPhotos
+import app.dialerthemes.data.ContactsRepo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Draws [content] at full phone size, then shrinks it, so previews show the real screens. */
 @Composable
@@ -71,4 +80,20 @@ fun CappedFontScale(max: Float, content: @Composable () -> Unit) {
     val d = LocalDensity.current
     if (d.fontScale <= max) content()
     else CompositionLocalProvider(LocalDensity provides Density(d.density, max)) { content() }
+}
+
+/**
+ * A person's photo for a list row: the contact photo saved on the phone, else the photo Google
+ * Phone showed for that number in a call alert.
+ */
+@Composable
+fun rememberCallerPhoto(photoUri: String?, number: String?): State<ImageBitmap?> {
+    val ctx = LocalContext.current
+    val state = remember(photoUri, number) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(photoUri, number) {
+        state.value = withContext(Dispatchers.IO) {
+            photoUri?.let { ContactsRepo.loadImage(ctx, it) } ?: CallerPhotos.get(ctx, number)
+        }
+    }
+    return state
 }

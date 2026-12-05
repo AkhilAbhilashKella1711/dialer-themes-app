@@ -34,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
@@ -83,7 +84,7 @@ private fun elapsed(since: Long?): String? {
 }
 
 private fun statusText(call: ActiveCall, timer: String?): String =
-    timer ?: call.status?.takeIf { it.isNotBlank() } ?: "Calling…"
+    if (call.ended) "Call ended" else timer ?: call.status?.takeIf { it.isNotBlank() } ?: "Calling…"
 
 /** The in-call controls, in the order of a phone's in-call grid. */
 enum class Control(val label: String, private val match: Regex, val toggles: Boolean) {
@@ -133,7 +134,7 @@ fun InCallScreen(
     val fullPhoto = photo != null && settings.photoMode == PhotoMode.FULL
     val ink = if (fullPhoto) Color.White else spec.inInk
     val muted = if (fullPhoto) Color(0xD9FFFFFF) else spec.inMuted
-    val timer = elapsed(call.connectedAt)
+    val timer = if (call.ended) null else elapsed(call.connectedAt)
     // Controls switched on from this screen, for buttons whose real state Google Phone does not show.
     var local by remember(call.key) { mutableStateOf(setOf<Control>()) }
     var keypadOpen by remember(call.key) { mutableStateOf(false) }
@@ -243,6 +244,8 @@ fun InCallScreen(
                         }
                     }
                     Spacer(Modifier.weight(1f))
+                    // After the call ends the controls stay in place, faded, until the screen closes.
+                    Column(Modifier.alpha(if (call.ended) 0.35f else 1f)) {
                     Control.entries.chunked(3).forEachIndexed { row, controls ->
                         if (row > 0) Spacer(Modifier.height(if (spec.controls == Controls.PILLS) 14.dp else 18.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -260,6 +263,7 @@ fun InCallScreen(
                                 }
                             }
                         }
+                    }
                     }
                     Spacer(Modifier.height(30.dp))
                     EndButton(spec, ink, onEnd)

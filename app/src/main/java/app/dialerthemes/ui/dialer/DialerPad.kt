@@ -30,7 +30,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -43,7 +42,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
@@ -52,7 +50,6 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -67,9 +64,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.dialerthemes.data.ContactsRepo
 import app.dialerthemes.data.Suggestion
 import app.dialerthemes.ui.common.Glyphs
+import app.dialerthemes.ui.common.rememberCallerPhoto
 import app.dialerthemes.ui.theme.Deco
 import app.dialerthemes.ui.theme.Fonts
 import app.dialerthemes.ui.theme.KeyShape
@@ -77,9 +74,7 @@ import app.dialerthemes.ui.theme.StyleSpec
 import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.sin
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 private const val DIGITS = "123456789*0#"
 private val LETTERS = listOf("", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ", "", "+", "")
@@ -143,13 +138,13 @@ fun DialerPad(
         }
         Spacer(Modifier.height(6.dp))
         if (spec.keyShape == KeyShape.ROTARY) {
-            RotaryDial(spec, onDigit, Modifier.align(Alignment.CenterHorizontally))
+            RotaryDial(spec, onDigit, Modifier.align(Alignment.CenterHorizontally), diameter = 268.dp)
         } else {
             Keypad(spec, onDigit, onLongDigit)
         }
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(12.dp))
         CallRow(spec, onCall, onBackspace, onClear)
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(10.dp))
     }
 }
 
@@ -214,14 +209,10 @@ private fun SuggestionRow(spec: StyleSpec, s: Suggestion, onOpen: () -> Unit, on
         Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 20.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val ctx = LocalContext.current
-        val photo = remember(c.photoUri) { mutableStateOf<ImageBitmap?>(null) }
-        LaunchedEffect(c.photoUri) {
-            if (c.photoUri != null) photo.value = withContext(Dispatchers.IO) { ContactsRepo.loadImage(ctx, c.photoUri) }
-        }
+        val photo = rememberCallerPhoto(c.photoUri, c.number)
         Box(
-            Modifier.size(40.dp).clip(shape).background(spec.ink.copy(alpha = 0.1f))
-                .then(if (spec.keyBorderW > 0.dp) Modifier.border(1.dp, spec.keyBorder, shape) else Modifier),
+            Modifier.size(40.dp).clip(CircleShape).background(spec.ink.copy(alpha = 0.1f))
+                .then(if (spec.keyBorderW > 0.dp) Modifier.border(1.dp, spec.keyBorder, CircleShape) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
             val img = photo.value
@@ -259,13 +250,14 @@ private fun SuggestionRow(spec: StyleSpec, s: Suggestion, onOpen: () -> Unit, on
 @Composable
 fun Keypad(spec: StyleSpec, onDigit: (Char) -> Unit, onLongDigit: (Char) -> Unit = {}) {
     when (spec.keyShape) {
+        // Keys are kept compact so the matching contacts above the number stay in view while you type.
         KeyShape.CIRCLE -> Column(
             Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            for (r in 0 until 4) Row(horizontalArrangement = Arrangement.spacedBy(26.dp)) {
-                for (c in 0 until 3) DialKey(spec, r * 3 + c, Modifier.size(76.dp), onDigit, onLongDigit)
+            for (r in 0 until 4) Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+                for (c in 0 until 3) DialKey(spec, r * 3 + c, Modifier.size(64.dp), onDigit, onLongDigit)
             }
         }
         KeyShape.GRID -> Column(
@@ -273,14 +265,14 @@ fun Keypad(spec: StyleSpec, onDigit: (Char) -> Unit, onLongDigit: (Char) -> Unit
             verticalArrangement = Arrangement.spacedBy(1.dp),
         ) {
             for (r in 0 until 4) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
-                for (c in 0 until 3) DialKey(spec, r * 3 + c, Modifier.weight(1f).height(80.dp), onDigit, onLongDigit)
+                for (c in 0 until 3) DialKey(spec, r * 3 + c, Modifier.weight(1f).height(64.dp), onDigit, onLongDigit)
             }
         }
         else -> {
-            val h = when (spec.keyShape) { KeyShape.PILL -> 62.dp; KeyShape.OPEN -> 74.dp; else -> 68.dp }
+            val h = when (spec.keyShape) { KeyShape.PILL -> 52.dp; KeyShape.OPEN -> 60.dp; else -> 56.dp }
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(if (spec.keyShape == KeyShape.OPEN) 4.dp else 12.dp),
+                verticalArrangement = Arrangement.spacedBy(if (spec.keyShape == KeyShape.OPEN) 2.dp else 9.dp),
             ) {
                 for (r in 0 until 4) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     for (c in 0 until 3) DialKey(spec, r * 3 + c, Modifier.weight(1f).height(h), onDigit, onLongDigit)
@@ -332,17 +324,18 @@ fun DialKey(spec: StyleSpec, index: Int, modifier: Modifier, onDigit: (Char) -> 
         onLongClick = if (d == '0' || d == '1') ({ onLongDigit(d) }) else null,
     )
     val label = if (spec.bracketDigits) "[$d]" else d.toString()
+    val digitSize = spec.digitSize * 0.88f
     if (spec.keyShape == KeyShape.GRID) {
         Box(m.padding(horizontal = 14.dp, vertical = 10.dp)) {
             Text(label, Modifier.align(Alignment.TopStart), color = spec.ink, fontFamily = spec.digitFont,
-                fontWeight = spec.digitWeight, fontSize = spec.digitSize, lineHeight = spec.digitSize)
+                fontWeight = spec.digitWeight, fontSize = digitSize, lineHeight = digitSize)
             Text(letters, Modifier.align(Alignment.BottomEnd), color = spec.muted, fontFamily = spec.textFont, fontSize = 11.sp)
         }
     } else {
         Box(m, contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(label, color = spec.ink, fontFamily = spec.digitFont, fontWeight = spec.digitWeight,
-                    fontSize = spec.digitSize, lineHeight = spec.digitSize)
+                    fontSize = digitSize, lineHeight = digitSize)
                 Text(
                     letters.ifEmpty { " " }, color = spec.muted, fontFamily = spec.textFont,
                     fontWeight = FontWeight.Bold, fontSize = if (spec.textFont == Fonts.vt323) 16.sp else 10.sp,
@@ -364,15 +357,15 @@ fun CallRow(spec: StyleSpec, onCall: () -> Unit, onBackspace: () -> Unit, onClea
     }
     if (spec.callWide) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-            CallButton(spec, onCall, Modifier.weight(1f).height(66.dp))
+            CallButton(spec, onCall, Modifier.weight(1f).height(58.dp))
             Spacer(Modifier.width(12.dp))
-            back(Modifier.size(64.dp))
+            back(Modifier.size(56.dp))
         }
     } else {
         Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
             Spacer(Modifier.weight(1f))
-            CallButton(spec, onCall, Modifier.size(76.dp))
-            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { back(Modifier.size(64.dp)) }
+            CallButton(spec, onCall, Modifier.size(66.dp))
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { back(Modifier.size(56.dp)) }
         }
     }
 }

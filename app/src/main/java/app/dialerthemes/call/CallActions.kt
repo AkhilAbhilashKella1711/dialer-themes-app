@@ -28,6 +28,18 @@ object CallActions {
         if (!call.isSample) {
             val sent = call.answer?.let { fire(ctx, it) } ?: false
             if (!sent) telecomAnswer(ctx)
+            // Go straight to the styled in-call screen, so Google's own screen does not show in between.
+            if (OverlayController.canCoverCalls(ctx)) {
+                OverlayController.coverTopAfterAnswer()
+                OverlayController.showPlaceholder(
+                    ctx,
+                    ActiveCall(
+                        key = call.key, name = call.name, number = call.number, photo = call.photo, isSpam = call.isSpam,
+                        status = null, connectedAt = System.currentTimeMillis(), hangUp = null, open = null,
+                        buttons = emptyList(), sourcePackage = call.sourcePackage, provisional = true,
+                    ),
+                )
+            }
         }
         done()
         // The test call carries on to the in-call screen, as a real call does once Google Phone connects it.
@@ -45,9 +57,8 @@ object CallActions {
             val sent = call.hangUp?.let { fire(ctx, it) } ?: false
             if (!sent) telecomEnd(ctx)
         }
-        CallBus.active.value = null
-        CallBus.compact.value = false
-        OverlayController.hide()
+        // "Call ended" stays up until Google Phone's call screen closes behind it.
+        OverlayController.callEnded(ctx)
     }
 
     /** One of Google Phone's in-call buttons, for example Speaker or Mute. */
@@ -148,6 +159,7 @@ object CallActions {
     /** Hide the styled screen for this call and show Google Phone's own screen. */
     fun showGoogleScreen(call: IncomingCall) {
         OverlayController.dismissFor(call.key)
+        if (call.provisional) OverlayController.ringDismissed = true
         done()
     }
 

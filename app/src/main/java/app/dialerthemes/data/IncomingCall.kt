@@ -25,6 +25,8 @@ data class IncomingCall(
     val extraActions: List<ExtraAction>,
     val sourcePackage: String,
     val isSample: Boolean = false,
+    /** Shown as soon as Android reports the phone ringing, until Google Phone's call alert replaces it. */
+    val provisional: Boolean = false,
 )
 
 /** One button from the phone app's call-in-progress alert, for example "Speaker" or "Mute". */
@@ -48,6 +50,10 @@ data class ActiveCall(
     val buttons: List<CallButton>,
     val sourcePackage: String,
     val isSample: Boolean = false,
+    /** Shown the moment a call is placed or answered, until Google Phone's call alert replaces it. */
+    val provisional: Boolean = false,
+    /** The call has ended; the screen stays up showing "Call ended" until the phone app's call screen closes. */
+    val ended: Boolean = false,
 )
 
 object CallBus {

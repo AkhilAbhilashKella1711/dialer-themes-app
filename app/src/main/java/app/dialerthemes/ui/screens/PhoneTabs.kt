@@ -64,6 +64,7 @@ import app.dialerthemes.data.Settings
 import app.dialerthemes.data.Suggestion
 import app.dialerthemes.ui.common.CappedFontScale
 import app.dialerthemes.ui.common.Glyphs
+import app.dialerthemes.ui.common.rememberCallerPhoto
 import app.dialerthemes.ui.dialer.DialerPad
 import app.dialerthemes.ui.dialer.formatNumber
 import app.dialerthemes.ui.theme.Fonts
@@ -130,8 +131,15 @@ fun KeypadTab(
 private fun searchable(ctx: Context): List<ContactMatch> {
     val contacts = ContactsRepo.allContacts(ctx, "", limit = 5000)
     val saved = contacts.mapTo(HashSet()) { it.number.filter(Char::isDigit).takeLast(10) }
-    val google = CallerNames.all(ctx).filter { it.first !in saved }.map { (num, e) ->
-        ContactMatch(e.name, num, if (e.spam) "Spam, Google caller ID" else "Google caller ID", null)
+    // Names kept before 1.3 have only the last 10 digits, so their full number comes from the call log.
+    val fromLog by lazy {
+        HashMap<String, String>().also { m ->
+            ContactsRepo.recents(ctx, 2000).forEach { r -> CallerNames.key(r.number)?.let { m.putIfAbsent(it, r.number) } }
+        }
+    }
+    val google = CallerNames.all(ctx).filter { it.first !in saved }.map { (key, e) ->
+        val number = e.number ?: fromLog[key] ?: key
+        ContactMatch(e.name, number, if (e.spam) "Spam, Google caller ID" else "Google caller ID", null)
     }
     return contacts + google
 }
@@ -191,7 +199,9 @@ internal fun Initial(spec: StyleSpec, name: String, photo: ImageBitmap?, spam: B
     }
 }
 
-private data class RecentRow(val call: RecentCall, val name: String, val googleName: Boolean, val spam: Boolean)
+private data class RecentRow(
+    val call: RecentCall, val name: String, val saved: Boolean, val googleName: Boolean, val spam: Boolean, val photoUri: String?,
+)
 
 @Composable
 fun RecentsTab(spec: StyleSpec, onOpenPerson: (String, String?) -> Unit) {
@@ -206,14 +216,19 @@ fun RecentsTab(spec: StyleSpec, onOpenPerson: (String, String?) -> Unit) {
     LaunchedEffect(reload, allowed) {
         if (!allowed) return@LaunchedEffect
         rows = withContext(Dispatchers.IO) {
+            // The call log often has no contact name, so look each number up in contacts once.
+            val people = HashMap<String, Pair<String?, String?>?>()
             ContactsRepo.recents(ctx).map { r ->
-                val contact = r.name?.takeIf { it.isNotBlank() }
+                val person = CallerNames.key(r.number)?.let { k -> people.getOrPut(k) { ContactsRepo.nameAndThumb(ctx, r.number) } }
+                val contact = person?.first?.takeIf { it.isNotBlank() } ?: r.name?.takeIf { it.isNotBlank() }
                 val google = if (contact == null) CallerNames.get(ctx, r.number) else null
                 RecentRow(
                     call = r,
                     name = contact ?: google?.name ?: r.number.takeIf { it.isNotBlank() }?.let(::formatNumber) ?: "Private number",
+                    saved = contact != null,
                     googleName = google != null,
                     spam = google?.spam == true,
+                    photoUri = person?.second,
                 )
             }
         }
@@ -244,12 +259,13 @@ fun RecentsTab(spec: StyleSpec, onOpenPerson: (String, String?) -> Unit) {
                 Row(
                     Modifier.fillMaxWidth()
                         .clickable(enabled = r.number.isNotBlank()) {
-                            onOpenPerson(r.number, if (row.googleName || r.name.isNullOrBlank()) null else row.name)
+                            onOpenPerson(r.number, if (row.saved) row.name else null)
                         }
                         .padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Initial(spec, row.name, null, spam = row.spam)
+                    val photo by rememberCallerPhoto(row.photoUri, r.number.takeIf { it.isNotBlank() })
+                    Initial(spec, row.name, photo, spam = row.spam)
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
@@ -319,7 +335,7 @@ fun ContactsTab(spec: StyleSpec, settings: Settings, onOpenPerson: (String, Stri
         Spacer(Modifier.height(8.dp))
         LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             items(list, key = { it.name + it.number }) { c ->
-                val photo by produceImage(c.photoUri)
+                val photo by rememberCallerPhoto(c.photoUri, c.number)
                 Row(
                     Modifier.fillMaxWidth().clickable { onOpenPerson(c.number, c.name) }
                         .padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
@@ -345,14 +361,4 @@ private fun CallIcon(spec: StyleSpec, onCall: () -> Unit) {
     Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClick = onCall), contentAlignment = Alignment.Center) {
         Icon(Glyphs.Phone, "Call", tint = spec.ink, modifier = Modifier.size(22.dp))
     }
-}
-
-@Composable
-internal fun produceImage(uri: String?): androidx.compose.runtime.State<ImageBitmap?> {
-    val ctx = LocalContext.current
-    val state = remember(uri) { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(uri) {
-        if (uri != null) state.value = withContext(Dispatchers.IO) { ContactsRepo.loadImage(ctx, uri) }
-    }
-    return state
 }

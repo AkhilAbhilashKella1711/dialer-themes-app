@@ -7,7 +7,9 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.CallLog
 import android.provider.ContactsContract
+import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.ContextCompat
 
@@ -102,8 +104,33 @@ object ContactsRepo {
 
     fun loadImage(ctx: Context, uri: String?): ImageBitmap? {
         if (uri == null) return null
+        return cached(uri) {
+            runCatching {
+                ctx.contentResolver.openInputStream(Uri.parse(uri))?.use { BitmapFactory.decodeStream(it)?.asImageBitmap() }
+            }.getOrNull()
+        }
+    }
+
+    /** Decoded photos, so scrolling a list back does not decode them again. Up to 12 MB. */
+    private val images = object : LruCache<String, ImageBitmap>(12 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: ImageBitmap) = value.asAndroidBitmap().byteCount
+    }
+
+    internal fun cached(key: String, load: () -> ImageBitmap?): ImageBitmap? =
+        images.get(key) ?: load()?.also { images.put(key, it) }
+
+    internal fun forget(key: String) {
+        images.remove(key)
+    }
+
+    /** The saved contact's name and small photo for a number, for Recents. */
+    fun nameAndThumb(ctx: Context, number: String?): Pair<String?, String?>? {
+        if (number.isNullOrBlank() || !has(ctx, Manifest.permission.READ_CONTACTS)) return null
         return runCatching {
-            ctx.contentResolver.openInputStream(Uri.parse(uri))?.use { BitmapFactory.decodeStream(it)?.asImageBitmap() }
+            val uri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number))
+            ctx.contentResolver.query(
+                uri, arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME, ContactsContract.PhoneLookup.PHOTO_THUMBNAIL_URI), null, null, null,
+            )?.use { c -> if (c.moveToFirst()) c.getString(0) to c.getString(1) else null }
         }.getOrNull()
     }
 

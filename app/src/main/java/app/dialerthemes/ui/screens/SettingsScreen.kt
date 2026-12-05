@@ -66,6 +66,7 @@ import app.dialerthemes.call.OverlayController
 import app.dialerthemes.data.AppTheme
 import app.dialerthemes.data.CallBus
 import app.dialerthemes.data.CallerNames
+import app.dialerthemes.data.CallerPhotos
 import app.dialerthemes.data.DEFAULT_REPLIES
 import app.dialerthemes.data.Gesture
 import app.dialerthemes.data.PhotoMode
@@ -97,10 +98,12 @@ fun SettingsTab(
     var tonesOn by remember { mutableStateOf(Dialing.keypadTonesOn(ctx)) }
     var touchOn by remember { mutableStateOf(Dialing.touchVibrationOn(ctx)) }
     var remembered by remember { mutableIntStateOf(CallerNames.count(ctx)) }
+    var photos by remember { mutableIntStateOf(CallerPhotos.count(ctx)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         tonesOn = Dialing.keypadTonesOn(ctx)
         touchOn = Dialing.touchVibrationOn(ctx)
         remembered = CallerNames.count(ctx)
+        photos = CallerPhotos.count(ctx)
     }
     val google = remember { GoogleSettings.items.associateBy { it.title } }
     fun openGoogle(title: String) = google[title]?.let { GoogleSettings.open(ctx, it) }
@@ -193,11 +196,13 @@ fun SettingsTab(
         }
         item {
             NavRow(
-                "Google caller ID names",
-                "$remembered remembered from Google Phone for numbers not in your contacts. Tap to clear.",
+                "Google caller ID names and photos",
+                "$remembered names and $photos photos remembered from Google Phone's call alerts. Tap to clear.",
             ) {
                 CallerNames.clear(ctx)
+                CallerPhotos.clear(ctx)
                 remembered = 0
+                photos = 0
             }
         }
 
@@ -421,15 +426,15 @@ fun CallerPhotoPage(settings: Settings, onBack: () -> Unit) {
     val spec = Styles.byId(settings.callStyle)
     SubPage("Caller photo", onBack) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            Toggle("Show caller photo", "While a call is ringing", settings.showPhoto) { v -> Prefs.update { it.copy(showPhoto = v) } }
+            Toggle("Show caller photo", "On the call screens", settings.showPhoto) { v -> Prefs.update { it.copy(showPhoto = v) } }
             Text(
                 "The photo comes from Google Phone's call alert: the contact photo or Calling card. When the alert has none, " +
-                    "the app uses the photo saved in your contacts.",
+                    "the app uses the photo saved in your contacts. Photos from call alerts also show in Recents, Contacts and the keypad.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
             )
             Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                listOf(PhotoMode.FULL to "Full screen", PhotoMode.ROUND to "Round", PhotoMode.OFF to "Off").forEach { (mode, label) ->
+                listOf(PhotoMode.ROUND to "Round", PhotoMode.FULL to "Full screen", PhotoMode.OFF to "Off").forEach { (mode, label) ->
                     val selected = settings.showPhoto && settings.photoMode == mode || (!settings.showPhoto && mode == PhotoMode.OFF)
                     val shape = RoundedCornerShape(14.dp)
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {

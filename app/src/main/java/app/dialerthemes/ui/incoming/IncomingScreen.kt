@@ -283,7 +283,8 @@ internal fun CallerName(spec: StyleSpec, name: String, ink: Color, start: Boolea
 
 @Composable
 fun Avatar(spec: StyleSpec, name: String, photo: ImageBitmap?, size: Dp, generic: Boolean = false) {
-    val shape: Shape = if (spec.deco == Deco.BRUTAL || spec.deco == Deco.LCD) RoundedCornerShape(if (spec.deco == Deco.LCD) 4.dp else 14.dp) else CircleShape
+    // Caller photos are always a circle, in every style.
+    val shape: Shape = CircleShape
     var m = Modifier.size(size)
     if (spec.deco == Deco.BRUTAL) {
         m = m.drawBehind { translate(5.dp.toPx(), 5.dp.toPx()) { drawOutline(shape.createOutline(this.size, layoutDirection, this), Color(0xFF111111)) } }

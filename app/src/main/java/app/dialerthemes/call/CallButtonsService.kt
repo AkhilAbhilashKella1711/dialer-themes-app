@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Rect
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import android.telecom.TelecomManager
 import android.util.Log
@@ -28,7 +29,14 @@ class CallButtonsService : AccessibilityService() {
     companion object {
         private const val TAG = "DialerThemes"
         private val main = Handler(Looper.getMainLooper())
-        private var instance: CallButtonsService? = null
+
+        /**
+         * Reading and pressing the phone app's buttons waits on the phone app, so it runs on its own
+         * thread. On the main thread a slow phone app would freeze the styled call screen.
+         */
+        private val work: Handler by lazy { Handler(HandlerThread("call-buttons").apply { start() }.looper) }
+
+        @Volatile private var instance: CallButtonsService? = null
 
         /** True while Android has the service running, after it is turned on in Accessibility. */
         val connected = MutableStateFlow(false)
@@ -50,6 +58,9 @@ class CallButtonsService : AccessibilityService() {
             Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS),
         )
 
+        /** The running service, for drawing the ringing screen in its accessibility window; null when off. */
+        fun windowContext(): Context? = instance
+
         /** Forgets what was read during the last call. */
         fun reset() {
             states.value = emptyMap()
@@ -62,25 +73,39 @@ class CallButtonsService : AccessibilityService() {
          */
         fun press(control: Control, openScreen: () -> Unit, done: (Boolean) -> Unit) {
             val s = instance ?: return done(false)
-            s.withScreen(openScreen, done) { s.click(control) }
+            work.post { s.withScreen(openScreen, done) { s.click(control) } }
         }
 
         /** Opens the phone app's in-call keypad behind the styled one, unless it is open already. */
         fun openKeypad(openScreen: () -> Unit) {
             val s = instance ?: return
-            s.withScreen(openScreen, {}) { s.keypadShowing() || s.click(Control.KEYPAD) }
+            work.post { s.withScreen(openScreen, {}) { s.keypadShowing() || s.click(Control.KEYPAD) } }
         }
 
         /** Closes the phone app's in-call keypad, so its other buttons are back. */
         fun closeKeypad() {
             val s = instance ?: return
-            if (s.keypadShowing()) s.click(Control.KEYPAD)
+            work.post { if (s.keypadShowing()) s.click(Control.KEYPAD) }
         }
 
         /** Presses one key of the phone app's in-call keypad, which sends the tone on the call. */
         fun digit(d: Char, openScreen: () -> Unit) {
             val s = instance ?: return
-            s.withScreen(openScreen, {}) { s.queueDigit(d) }
+            work.post { s.withScreen(openScreen, {}) { s.queueDigit(d) } }
+        }
+
+        /**
+         * Checks what the phone app shows after a call ends. [done] gets, on the main thread,
+         * whether its call screen is still up and whether any of its screens is (for example its
+         * own dialer, once the call screen closes). Null when the service is off.
+         */
+        fun checkPhoneApp(done: (callScreen: Boolean, anyScreen: Boolean) -> Unit) {
+            val s = instance ?: return
+            work.post {
+                val any = s.roots().isNotEmpty()
+                val call = any && s.callScreenInFront()
+                main.post { done(call, any) }
+            }
         }
 
         /** The labels the phone app's buttons use, in full, with an optional state after them. */
@@ -96,6 +121,9 @@ class CallButtonsService : AccessibilityService() {
         )
         private val ON_WORDS = Regex("\\b(on|checked|selected|active|enabled)\\b", RegexOption.IGNORE_CASE)
         private val OFF_WORDS = Regex("\\b(off|not checked|unchecked|not selected|disabled)\\b", RegexOption.IGNORE_CASE)
+
+        /** Class names of phone apps' call screens, for example com.android.incallui.InCallActivity. */
+        private val CALL_SCREEN = Regex("incall", RegexOption.IGNORE_CASE)
     }
 
     private class Found(val node: AccessibilityNodeInfo, val on: Boolean?)
@@ -105,11 +133,15 @@ class CallButtonsService : AccessibilityService() {
     private var lastKeypadPress = 0L
     private val refreshTask = Runnable { refresh() }
 
+    /** The class of the phone app's screen that last came to the front, for example its InCallActivity. */
+    @Volatile private var frontClass: String? = null
+
     override fun onServiceConnected() {
         instance = this
         connected.value = true
         dialerPackage()?.let(::watch)
         Log.i(TAG, "call buttons connected, phone app ${dialerPackage()}")
+        OverlayController.warmUp(this)
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
@@ -125,15 +157,24 @@ class CallButtonsService : AccessibilityService() {
     private fun gone() {
         if (instance === this) instance = null
         connected.value = false
-        main.removeCallbacks(refreshTask)
+        work.removeCallbacks(refreshTask)
     }
 
     override fun onInterrupt() {}
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            event.className?.toString()?.takeIf { it.isNotBlank() }?.let { frontClass = it }
+        }
         if (CallBus.active.value == null) return
-        main.removeCallbacks(refreshTask)
-        main.postDelayed(refreshTask, 250)
+        work.removeCallbacks(refreshTask)
+        work.postDelayed(refreshTask, 250)
+    }
+
+    /** True unless the phone app's screen in front is known to be something other than its call screen. */
+    private fun callScreenInFront(): Boolean {
+        val c = frontClass ?: return true
+        return CALL_SCREEN.containsMatchIn(c)
     }
 
     /** Reads the on or off state of the phone app's buttons into [states]. */
@@ -150,34 +191,37 @@ class CallButtonsService : AccessibilityService() {
     }
 
     private fun refreshSoon() {
-        main.removeCallbacks(refreshTask)
-        main.postDelayed(refreshTask, 300)
+        work.removeCallbacks(refreshTask)
+        work.postDelayed(refreshTask, 300)
     }
 
-    /** Runs [action] in the phone app's call screen, opening that screen first if it is not showing. */
+    /**
+     * Runs [action] in the phone app's call screen, opening that screen first if it is not showing.
+     * Runs on the work thread; [openScreen] and [done] run on the main thread.
+     */
     private fun withScreen(openScreen: () -> Unit, done: (Boolean) -> Unit, action: () -> Boolean) {
         if (roots().isNotEmpty()) {
             val ok = action()
             if (ok) refreshSoon()
-            done(ok)
+            main.post { done(ok) }
             return
         }
         Log.i(TAG, "phone app's call screen is not showing; opening it behind the styled screen")
-        openScreen()
+        main.post { openScreen() }
         var tries = 0
         val retry = object : Runnable {
             override fun run() {
                 if (roots().isNotEmpty() && action()) {
                     refreshSoon()
-                    done(true)
+                    main.post { done(true) }
                 } else if (++tries >= 14) {
-                    done(false)
+                    main.post { done(false) }
                 } else {
-                    main.postDelayed(this, 150)
+                    work.postDelayed(this, 150)
                 }
             }
         }
-        main.postDelayed(retry, 150)
+        work.postDelayed(retry, 150)
     }
 
     private fun click(c: Control): Boolean {
@@ -220,7 +264,7 @@ class CallButtonsService : AccessibilityService() {
             return
         }
         if (System.currentTimeMillis() - lastKeypadPress > 1500) click(Control.KEYPAD)
-        main.postDelayed({ drain(tries + 1) }, 200)
+        work.postDelayed({ drain(tries + 1) }, 200)
     }
 
     private fun keypadShowing() = findDigit('5') != null && findDigit('0') != null

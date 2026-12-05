@@ -34,7 +34,7 @@ data class Settings(
     /** A style id, or [SAME_AS_KEYPAD] so calls follow the keypad style. Read [callStyle] to draw. */
     val incomingStyle: String = SAME_AS_KEYPAD,
     val showPhoto: Boolean = true,
-    val photoMode: PhotoMode = PhotoMode.FULL,
+    val photoMode: PhotoMode = PhotoMode.ROUND,
     val blurWhenLocked: Boolean = false,
     val gesture: Gesture = Gesture.SWIPE,
     val quickResponses: List<String> = DEFAULT_REPLIES,
@@ -79,7 +79,10 @@ object Prefs {
                 if (!sp.contains("callStyleLinked") && it == "nothing") SAME_AS_KEYPAD else it
             },
             showPhoto = sp.getBoolean("showPhoto", d.showPhoto),
-            photoMode = enumOr(sp.getString("photoMode", null), d.photoMode),
+            photoMode = enumOr(sp.getString("photoMode", null), d.photoMode).let {
+                // Up to 1.2 the photo defaulted to full screen; it is now a circle unless you pick full screen again.
+                if (!sp.contains("photoRoundDefault") && it == PhotoMode.FULL) PhotoMode.ROUND else it
+            },
             blurWhenLocked = sp.getBoolean("blurWhenLocked", d.blurWhenLocked),
             gesture = enumOr(sp.getString("gesture", null), d.gesture),
             quickResponses = sp.getString("quickResponses", null)
@@ -102,6 +105,7 @@ object Prefs {
             .putBoolean("callStyleLinked", true)
             .putBoolean("showPhoto", s.showPhoto)
             .putString("photoMode", s.photoMode.name)
+            .putBoolean("photoRoundDefault", true)
             .putBoolean("blurWhenLocked", s.blurWhenLocked)
             .putString("gesture", s.gesture.name)
             .putString("quickResponses", s.quickResponses.joinToString("\n"))

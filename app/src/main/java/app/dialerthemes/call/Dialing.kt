@@ -1,6 +1,7 @@
 package app.dialerthemes.call
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -12,8 +13,14 @@ import android.provider.Settings
 import android.telephony.PhoneNumberUtils
 import android.telephony.TelephonyManager
 import android.widget.Toast
+import android.telecom.PhoneAccount
+import android.telecom.TelecomManager
+import app.dialerthemes.data.ActiveCall
+import app.dialerthemes.data.CallerNames
+import app.dialerthemes.data.CallerPhotos
 import app.dialerthemes.data.ContactsRepo
 import app.dialerthemes.data.Prefs
+import app.dialerthemes.ui.dialer.formatNumber
 
 /**
  * Placing calls. The app never connects a call itself: it hands the number to Android, and
@@ -28,6 +35,7 @@ object Dialing {
         if (ContactsRepo.has(ctx, Manifest.permission.CALL_PHONE)) {
             try {
                 ctx.startActivity(Intent(Intent.ACTION_CALL, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                coverOutgoing(ctx, number)
                 return
             } catch (_: ActivityNotFoundException) {
             } catch (_: SecurityException) {
@@ -40,6 +48,39 @@ object Dialing {
         } catch (_: ActivityNotFoundException) {
             runCatching { ctx.startActivity(dial) }
         }
+    }
+
+    /**
+     * Puts the styled in-call screen up the moment you press Call, so Google Phone's own call
+     * screen does not show first. Skipped for emergency numbers, codes with * or #, and when
+     * Android has to ask which SIM to use, so Google's own screens for those stay visible.
+     */
+    @SuppressLint("MissingPermission") // READ_PHONE_STATE is checked just before the Telecom calls.
+    private fun coverOutgoing(ctx: Context, number: String) {
+        if (number.any { it == '*' || it == '#' }) return
+        // After the call, this app comes back instead of the phone app's own screens.
+        OverlayController.placedHere = true
+        if (!OverlayController.canCoverCalls(ctx)) return
+        val tm = ctx.getSystemService(TelephonyManager::class.java)
+        if (runCatching { tm?.isEmergencyNumber(number) }.getOrDefault(true) != false) return
+        // Without phone permission the app cannot tell whether Android will ask for a SIM, so it stays out of the way.
+        if (!ContactsRepo.has(ctx, Manifest.permission.READ_PHONE_STATE)) return
+        val asksForSim = runCatching {
+            val telecom = ctx.getSystemService(TelecomManager::class.java)!!
+            telecom.getDefaultOutgoingPhoneAccount(PhoneAccount.SCHEME_TEL) == null && telecom.callCapablePhoneAccounts.size > 1
+        }.getOrDefault(true)
+        if (asksForSim) return
+        val contact = ContactsRepo.lookupContact(ctx, number)
+        val known = CallerNames.get(ctx, number)
+        OverlayController.showPlaceholder(
+            ctx,
+            ActiveCall(
+                key = "placed:$number", name = contact?.name?.takeIf { it.isNotBlank() } ?: known?.name ?: formatNumber(number),
+                number = number, photo = ContactsRepo.photoForNumber(ctx, number) ?: CallerPhotos.get(ctx, number), isSpam = known?.spam == true,
+                status = null, connectedAt = null, hangUp = null, open = null, buttons = emptyList(),
+                sourcePackage = "", provisional = true,
+            ),
+        )
     }
 
     fun voicemail(ctx: Context) {
