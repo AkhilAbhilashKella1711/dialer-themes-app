@@ -94,7 +94,7 @@ fun KeypadTab(
     var suggestions by remember { mutableStateOf<List<Suggestion>>(emptyList()) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { reload++ }
     LaunchedEffect(reload) {
-        search = withContext(Dispatchers.IO) { ContactSearch(searchable(ctx)) }
+        search = withContext(Dispatchers.IO) { ContactSearch(searchable(ctx), callUsage(ctx)) }
     }
     LaunchedEffect(number, search) {
         val s = search
@@ -134,6 +134,22 @@ fun KeypadTab(
     }
 }
 
+/**
+ * How recently and how often each number was called (calls you made and calls you answered), for
+ * ordering keypad matches. Reads the call log; the Play build reads its own list of calls.
+ */
+private fun callUsage(ctx: Context): Map<String, ContactSearch.Usage> {
+    val out = HashMap<String, ContactSearch.Usage>()
+    ContactsRepo.recents(ctx, 2000)
+        .filter { it.type == CallLog.Calls.OUTGOING_TYPE || it.type == CallLog.Calls.INCOMING_TYPE }
+        .forEach { r ->
+            val k = CallerNames.key(r.number) ?: return@forEach
+            val u = out[k]
+            out[k] = if (u == null) ContactSearch.Usage(r.date, 1) else ContactSearch.Usage(maxOf(u.lastUsed, r.date), u.times + 1)
+        }
+    return out
+}
+
 /** Saved contacts plus names Google caller ID showed for numbers you have not saved. */
 private fun searchable(ctx: Context): List<ContactMatch> {
     val contacts = ContactsRepo.allContacts(ctx, "", limit = 5000)
@@ -146,7 +162,7 @@ private fun searchable(ctx: Context): List<ContactMatch> {
     }
     val google = CallerNames.all(ctx).filter { it.first !in saved }.map { (key, e) ->
         val number = e.number ?: fromLog[key] ?: key
-        ContactMatch(e.name, number, if (e.spam) "Spam, Google caller ID" else "Google caller ID", null)
+        ContactMatch(e.name, number, if (e.spam) "Spam, Google caller ID" else "Google caller ID", null, inVisibleGroup = false)
     }
     return contacts + google
 }

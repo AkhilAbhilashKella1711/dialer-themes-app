@@ -21,8 +21,8 @@ android {
         applicationId = "app.dialerthemes"
         minSdk = 31
         targetSdk = 36
-        versionCode = 8
-        versionName = "1.7"
+        versionCode = 9
+        versionName = "1.7.1"
     }
 
     signingConfigs {

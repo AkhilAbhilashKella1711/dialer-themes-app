@@ -14,7 +14,21 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.ContextCompat
 import app.dialerthemes.BuildConfig
 
-data class ContactMatch(val name: String, val number: String, val label: String, val photoUri: String?)
+/**
+ * One phone number of a contact. [starred], [superPrimary], [primary], [inVisibleGroup] and
+ * [contactId] order keypad matches the way Google's dialer does (see [ContactSearch]).
+ */
+data class ContactMatch(
+    val name: String,
+    val number: String,
+    val label: String,
+    val photoUri: String?,
+    val starred: Boolean = false,
+    val superPrimary: Boolean = false,
+    val primary: Boolean = false,
+    val inVisibleGroup: Boolean = true,
+    val contactId: Long = Long.MAX_VALUE,
+)
 
 data class RecentCall(
     val id: Long,
@@ -77,6 +91,11 @@ object ContactsRepo {
             ContactsContract.CommonDataKinds.Phone.LABEL,
             ContactsContract.CommonDataKinds.Phone.PHOTO_THUMBNAIL_URI,
             ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_ALTERNATIVE,
+            ContactsContract.CommonDataKinds.Phone.STARRED,
+            ContactsContract.CommonDataKinds.Phone.IS_SUPER_PRIMARY,
+            ContactsContract.CommonDataKinds.Phone.IS_PRIMARY,
+            ContactsContract.CommonDataKinds.Phone.IN_VISIBLE_GROUP,
+            ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
         )
         runCatching {
             ctx.contentResolver.query(uri, cols, sel, args, order)?.use { c ->
@@ -84,7 +103,11 @@ object ContactsRepo {
                     val type = c.getInt(2)
                     val label = ContactsContract.CommonDataKinds.Phone.getTypeLabel(ctx.resources, type, c.getString(3)).toString()
                     val name = (if (lastNameFirst) c.getString(5) else null)?.takeIf { it.isNotBlank() } ?: c.getString(0) ?: ""
-                    out += ContactMatch(name, c.getString(1) ?: "", label, c.getString(4))
+                    out += ContactMatch(
+                        name, c.getString(1) ?: "", label, c.getString(4),
+                        starred = c.getInt(6) != 0, superPrimary = c.getInt(7) != 0, primary = c.getInt(8) != 0,
+                        inVisibleGroup = c.getInt(9) != 0, contactId = c.getLong(10),
+                    )
                 }
             }
         }

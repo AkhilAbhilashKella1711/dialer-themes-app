@@ -14,8 +14,17 @@ data class Suggestion(
  * Keypad search like Google Phone's: typed digits match a contact's number anywhere, or its
  * name through the letters on the keys (2 = ABC, 3 = DEF, ...), at the start of any word or
  * as initials.
+ *
+ * Matches are ordered the way Google's dialer orders them (its smart dial sort order): favorites
+ * first, then default numbers, then numbers called in the last 3 days, then in the last 30 days,
+ * then by how often they were called, then contacts in a visible group, then by name. How well a
+ * contact matches what was typed does not change the order. Android no longer gives apps the
+ * contact usage counts, so [usage] comes from the call history, keyed by [CallerNames.key].
  */
-class ContactSearch(contacts: List<ContactMatch>) {
+class ContactSearch(contacts: List<ContactMatch>, usage: Map<String, Usage> = emptyMap()) {
+
+    /** Calls with one number: the latest one and how many. */
+    data class Usage(val lastUsed: Long, val times: Int)
 
     private class Entry(
         val c: ContactMatch,
@@ -23,6 +32,7 @@ class ContactSearch(contacts: List<ContactMatch>) {
         val digitPos: IntArray,
         val words: List<Pair<Int, String>>,
         val initials: String,
+        val usage: Usage?,
     )
 
     private val entries: List<Entry> = contacts.filter { it.number.isNotBlank() }.map { c ->
@@ -39,13 +49,13 @@ class ContactSearch(contacts: List<ContactMatch>) {
             while (i < name.length && name[i].isLetterOrDigit()) { keyOf(name[i])?.let { keys.append(it) }; i++ }
             if (keys.isNotEmpty()) words += start to keys.toString()
         }
-        Entry(c, d.toString(), pos.toIntArray(), words, words.joinToString("") { it.second.take(1) })
+        Entry(c, d.toString(), pos.toIntArray(), words, words.joinToString("") { it.second.take(1) }, CallerNames.key(c.number)?.let(usage::get))
     }
 
     fun search(query: String, limit: Int = 40): List<Suggestion> {
         val q = query.filter(Char::isDigit)
         if (q.isEmpty() || query.any { it == '*' || it == '#' }) return emptyList()
-        val scored = ArrayList<Pair<Int, Suggestion>>()
+        val found = ArrayList<Pair<Entry, Suggestion>>()
         for (e in entries) {
             var score = Int.MAX_VALUE
             var nameRange: IntRange? = null
@@ -66,10 +76,27 @@ class ContactSearch(contacts: List<ContactMatch>) {
                 score = minOf(score, if (word.index == 0) 2 else 3)
             }
             if (nameRange == null && q.length >= 2 && e.initials.startsWith(q)) score = minOf(score, 4)
-            if (score != Int.MAX_VALUE) scored += score to Suggestion(e.c, nameRange, numRange, exact)
+            if (score != Int.MAX_VALUE) found += e to Suggestion(e.c, nameRange, numRange, exact)
         }
-        return scored
-            .sortedWith(compareBy<Pair<Int, Suggestion>> { it.first }.thenBy { it.second.contact.name.lowercase() })
+        val now = System.currentTimeMillis()
+        // Called in the last 3 days, then in the last 30 days, then earlier or never.
+        fun recency(u: Usage?): Int = when {
+            u == null -> 2
+            now - u.lastUsed < 3 * DAY -> 0
+            now - u.lastUsed < 30 * DAY -> 1
+            else -> 2
+        }
+        return found
+            .sortedWith(
+                compareByDescending<Pair<Entry, Suggestion>> { it.first.c.starred }
+                    .thenByDescending { it.first.c.superPrimary }
+                    .thenBy { recency(it.first.usage) }
+                    .thenByDescending { it.first.usage?.times ?: 0 }
+                    .thenByDescending { it.first.c.inVisibleGroup }
+                    .thenBy { it.first.c.name }
+                    .thenBy { it.first.c.contactId }
+                    .thenByDescending { it.first.c.primary },
+            )
             .map { it.second }
             .distinctBy { it.contact.name + "|" + it.contact.number.filter(Char::isDigit).takeLast(10) }
             .take(limit)
@@ -86,6 +113,8 @@ class ContactSearch(contacts: List<ContactMatch>) {
     }
 
     companion object {
+        private const val DAY = 24L * 60 * 60 * 1000
+
         fun keyOf(ch: Char): Char? {
             if (ch in '0'..'9') return ch
             val base = Normalizer.normalize(ch.toString(), Normalizer.Form.NFD).firstOrNull()?.lowercaseChar() ?: return null
