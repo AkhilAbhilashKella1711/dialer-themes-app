@@ -44,6 +44,11 @@ object Notifier {
         ctx.getSystemService(NotificationManager::class.java)?.notify(1, n)
     }
 
+    /** Removes the setup alert if it is still showing. */
+    fun clearHealthAlert(ctx: Context) {
+        ctx.getSystemService(NotificationManager::class.java)?.cancel(1)
+    }
+
     fun callBackReminder(ctx: Context, name: String, number: String?) {
         if (!canPost(ctx)) return
         val intent = Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

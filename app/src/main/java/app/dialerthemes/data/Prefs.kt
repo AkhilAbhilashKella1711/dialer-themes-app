@@ -46,7 +46,7 @@ data class Settings(
     val lastNameFirst: Boolean = false,
     val lastHealthCheck: Long = 0L,
     val lastHealthOk: Boolean = false,
-    /** The keypad's setup reminder was closed; Settings, Stay ready still shows what is missing. */
+    /** The keypad's setup reminder was closed: no reminder and no restart or update alert. Settings, Stay ready still shows what is missing. */
     val setupBannerHidden: Boolean = false,
 ) {
     /** The style the call screens draw with. */

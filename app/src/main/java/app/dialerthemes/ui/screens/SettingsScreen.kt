@@ -403,7 +403,7 @@ fun StayReadyPage(settings: Settings, checks: List<Health.Check>, onRefresh: () 
                 HorizontalDivider()
             }
             if (settings.setupBannerHidden && checks.any { it.needed }) {
-                TextButton(onClick = { Prefs.update { it.copy(setupBannerHidden = false) } }) { Text("Show the reminder on the keypad again") }
+                TextButton(onClick = { Prefs.update { it.copy(setupBannerHidden = false) } }) { Text("Show reminders again") }
             }
             Spacer(Modifier.height(16.dp))
             Button(
@@ -416,7 +416,7 @@ fun StayReadyPage(settings: Settings, checks: List<Health.Check>, onRefresh: () 
             Spacer(Modifier.height(14.dp))
             val last = settings.lastHealthCheck
             Text(
-                if (last == 0L) "No restart check yet. After the next restart, the app checks these and alerts you if one is off."
+                if (last == 0L) "No restart check yet. After the next restart, the app checks these" + if (settings.setupBannerHidden) "." else " and alerts you if one is off."
                 else "Last restart check: " + DateUtils.getRelativeTimeSpanString(last) + if (settings.lastHealthOk) ", all good" else ", something was off",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

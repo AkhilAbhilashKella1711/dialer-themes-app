@@ -50,6 +50,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import app.dialerthemes.data.AppTheme
 import app.dialerthemes.data.Prefs
 import app.dialerthemes.system.Health
+import app.dialerthemes.system.Notifier
 import app.dialerthemes.ui.common.CappedFontScale
 import app.dialerthemes.ui.common.Glyphs
 import app.dialerthemes.ui.screens.CallerPhotoPage
@@ -134,6 +135,7 @@ fun AppRoot(dialNumber: MutableState<String?>, openStayReady: MutableState<Boole
                                 onFix = { tab = Tab.SETTINGS; sub = Sub.STAY_READY },
                                 onHideSetup = {
                                     Prefs.update { it.copy(setupBannerHidden = true) }
+                                    Notifier.clearHealthAlert(ctx)
                                     Toast.makeText(ctx, "Hidden. Settings, Stay ready still shows it.", Toast.LENGTH_LONG).show()
                                 },
                                 onOpenPerson = openPerson,
