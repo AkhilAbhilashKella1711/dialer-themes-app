@@ -46,6 +46,8 @@ data class Settings(
     val lastNameFirst: Boolean = false,
     val lastHealthCheck: Long = 0L,
     val lastHealthOk: Boolean = false,
+    /** The keypad's setup reminder was closed; Settings, Stay ready still shows what is missing. */
+    val setupBannerHidden: Boolean = false,
 ) {
     /** The style the call screens draw with. */
     val callStyle: String get() = if (incomingStyle == SAME_AS_KEYPAD) dialerStyle else incomingStyle
@@ -93,6 +95,7 @@ object Prefs {
             lastNameFirst = sp.getBoolean("lastNameFirst", d.lastNameFirst),
             lastHealthCheck = sp.getLong("lastHealthCheck", 0L),
             lastHealthOk = sp.getBoolean("lastHealthOk", false),
+            setupBannerHidden = sp.getBoolean("setupBannerHidden", false),
         )
     }
 
@@ -115,6 +118,7 @@ object Prefs {
             .putBoolean("lastNameFirst", s.lastNameFirst)
             .putLong("lastHealthCheck", s.lastHealthCheck)
             .putBoolean("lastHealthOk", s.lastHealthOk)
+            .putBoolean("setupBannerHidden", s.setupBannerHidden)
             .apply()
     }
 

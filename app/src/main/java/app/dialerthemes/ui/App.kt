@@ -1,6 +1,7 @@
 package app.dialerthemes.ui
 
 import android.app.Activity
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -129,8 +130,12 @@ fun AppRoot(dialNumber: MutableState<String?>, openStayReady: MutableState<Boole
                     Box(Modifier.weight(1f)) {
                         when (tab) {
                             Tab.KEYPAD -> KeypadTab(
-                                spec, number, { number = it }, checks.count { !it.ok },
+                                spec, number, { number = it }, if (settings.setupBannerHidden) 0 else checks.count { it.needed },
                                 onFix = { tab = Tab.SETTINGS; sub = Sub.STAY_READY },
+                                onHideSetup = {
+                                    Prefs.update { it.copy(setupBannerHidden = true) }
+                                    Toast.makeText(ctx, "Hidden. Settings, Stay ready still shows it.", Toast.LENGTH_LONG).show()
+                                },
                                 onOpenPerson = openPerson,
                             )
                             Tab.RECENTS -> RecentsTab(spec, openPerson)

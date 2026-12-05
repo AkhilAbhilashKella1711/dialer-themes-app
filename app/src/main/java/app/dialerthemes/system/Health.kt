@@ -38,7 +38,12 @@ object Health {
         val ok: Boolean,
         val fix: Fix,
         val intent: Intent?,
-    )
+        /** Extra that makes calls better but is not needed: never counted as a step left or alerted. */
+        val optional: Boolean = false,
+    ) {
+        /** Off and needed: counted in the keypad reminder and the restart alert. */
+        val needed: Boolean get() = !ok && !optional
+    }
 
     fun checks(ctx: Context): List<Check> {
         val pkg = ctx.packageName
@@ -79,9 +84,10 @@ object Health {
             Check(
                 "buttons", "Call buttons",
                 "On: mute, speaker, keypad, hold and record work from the styled screen",
-                "Off: some call buttons open Google's screen instead",
+                "Optional, off: some call buttons open Google's screen instead",
                 buttons, Fix.SETTINGS_INTENT,
                 CallButtonsService.settingsIntents(ctx).first(),
+                optional = true,
             ),
             Check(
                 "battery", "Battery",

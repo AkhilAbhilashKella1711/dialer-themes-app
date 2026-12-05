@@ -139,7 +139,7 @@ fun SettingsTab(
         }
         item {
             Toggle(
-                "Style calls in progress", "Calls you make, and calls after you answer. Its buttons press Google Phone's own (turn on Call buttons in Stay ready).",
+                "Style calls in progress", "Calls you make, and calls after you answer. Its buttons press Google Phone's own (optional: turn on Call buttons in Stay ready).",
                 settings.inCallEnabled,
             ) { v -> Prefs.update { it.copy(inCallEnabled = v) } }
         }
@@ -299,7 +299,7 @@ private fun GoogleRow(item: GoogleSettings.Item, onClick: () -> Unit) {
 
 @Composable
 private fun StayReadyCard(checks: List<Health.Check>, onClick: () -> Unit) {
-    val bad = checks.count { !it.ok }
+    val bad = checks.count { it.needed }
     Row(
         Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp))
             .background(if (bad == 0) GOOD.copy(alpha = 0.12f) else BAD.copy(alpha = 0.12f))
@@ -348,14 +348,23 @@ fun StayReadyPage(settings: Settings, checks: List<Health.Check>, onRefresh: () 
             Spacer(Modifier.height(14.dp))
             checks.forEach { c ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(32.dp).background(if (c.ok) GOOD else BAD, CircleShape), contentAlignment = Alignment.Center) {
-                        Icon(if (c.ok) Glyphs.Check else Glyphs.Close, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    // Optional extras that are off get a plain mark, not a red one: nothing is wrong.
+                    val mark = when {
+                        c.ok -> GOOD
+                        c.optional -> MaterialTheme.colorScheme.outline
+                        else -> BAD
+                    }
+                    Box(Modifier.size(32.dp).background(mark, CircleShape), contentAlignment = Alignment.Center) {
+                        Icon(
+                            when { c.ok -> Glyphs.Check; c.optional -> Glyphs.Plus; else -> Glyphs.Close },
+                            null, tint = Color.White, modifier = Modifier.size(18.dp),
+                        )
                     }
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text(c.title, style = MaterialTheme.typography.bodyLarge)
                         Text(if (c.ok) c.okText else c.problemTitle, style = MaterialTheme.typography.bodyMedium,
-                            color = if (c.ok) MaterialTheme.colorScheme.onSurfaceVariant else BAD)
+                            color = if (c.ok || c.optional) MaterialTheme.colorScheme.onSurfaceVariant else BAD)
                     }
                     if (!c.ok) {
                         FilledTonalButton(onClick = {
@@ -371,7 +380,7 @@ fun StayReadyPage(settings: Settings, checks: List<Health.Check>, onRefresh: () 
                                     Health.appDetails(ctx),
                                 )
                             }
-                        }) { Text("Fix") }
+                        }) { Text(if (c.optional) "Turn on" else "Fix") }
                     }
                 }
                 if (c.id == "buttons" && !c.ok) {
@@ -392,6 +401,9 @@ fun StayReadyPage(settings: Settings, checks: List<Health.Check>, onRefresh: () 
                     TextButton(onClick = { openFirst(ctx, Health.appDetails(ctx)) }, modifier = Modifier.padding(start = 38.dp)) { Text("Open App info") }
                 }
                 HorizontalDivider()
+            }
+            if (settings.setupBannerHidden && checks.any { it.needed }) {
+                TextButton(onClick = { Prefs.update { it.copy(setupBannerHidden = false) } }) { Text("Show the reminder on the keypad again") }
             }
             Spacer(Modifier.height(16.dp))
             Button(

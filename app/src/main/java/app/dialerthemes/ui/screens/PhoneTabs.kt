@@ -75,7 +75,7 @@ import kotlinx.coroutines.withContext
 
 @Composable
 fun KeypadTab(
-    spec: StyleSpec, number: String, onNumber: (String) -> Unit, problems: Int, onFix: () -> Unit,
+    spec: StyleSpec, number: String, onNumber: (String) -> Unit, problems: Int, onFix: () -> Unit, onHideSetup: () -> Unit,
     onOpenPerson: (String, String?) -> Unit,
 ) {
     val ctx = LocalContext.current
@@ -100,7 +100,7 @@ fun KeypadTab(
     }
     CappedFontScale(1.15f) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            if (problems > 0) SetupBanner(spec, problems, onFix)
+            if (problems > 0) SetupBanner(spec, problems, onFix, onHideSetup)
             DialerPad(
                 spec = spec,
                 number = number,
@@ -145,7 +145,7 @@ private fun searchable(ctx: Context): List<ContactMatch> {
 }
 
 @Composable
-private fun SetupBanner(spec: StyleSpec, problems: Int, onFix: () -> Unit) {
+private fun SetupBanner(spec: StyleSpec, problems: Int, onFix: () -> Unit, onHide: () -> Unit) {
     Row(
         Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
             .background(Color(0xFFD93025)).clickable(onClick = onFix).padding(horizontal = 16.dp, vertical = 12.dp),
@@ -158,6 +158,11 @@ private fun SetupBanner(spec: StyleSpec, problems: Int, onFix: () -> Unit) {
             color = Color.White, fontFamily = spec.textFont, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f),
         )
         Icon(Glyphs.Chevron, null, tint = Color.White, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(4.dp))
+        // Closing it for good; Settings, Stay ready keeps showing what is missing.
+        Box(Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onHide), contentAlignment = Alignment.Center) {
+            Icon(Glyphs.Close, "Hide", tint = Color.White, modifier = Modifier.size(18.dp))
+        }
     }
 }
 
