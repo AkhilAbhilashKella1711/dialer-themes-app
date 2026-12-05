@@ -1,6 +1,13 @@
 package app.dialerthemes.ui.dialer
 
 import android.telephony.PhoneNumberUtils
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -10,7 +17,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -30,9 +40,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -101,6 +116,14 @@ fun DialerPad(
     val start = spec.keyShape == KeyShape.GRID || spec.deco == Deco.TERMINAL
     val exact = suggestions.firstOrNull { it.exact }
     val others = suggestions.filter { !it.exact }
+    // The keys can be put away while typing, so the matches get the whole screen. Tapping the
+    // number brings them back, and each new number starts with them showing.
+    var keysOpen by rememberSaveable { mutableStateOf(true) }
+    LaunchedEffect(number.isEmpty()) { if (number.isEmpty()) keysOpen = true }
+    val canHide = number.isNotEmpty()
+    var dragged by remember { mutableFloatStateOf(0f) }
+    val dragState = rememberDraggableState { dragged += it }
+    val dropAt = with(LocalDensity.current) { 48.dp.toPx() }
     Column(modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).fillMaxWidth()) {
             if (others.isNotEmpty()) {
@@ -121,7 +144,10 @@ fun DialerPad(
                     Text("~/phone \$ keypad", color = spec.muted, fontFamily = spec.textFont, fontSize = 13.sp, maxLines = 1)
                     Spacer(Modifier.height(6.dp))
                 }
-                NumberText(spec, if (number.isEmpty()) "" else spec.numberPrefix + formatNumber(number), start)
+                NumberText(
+                    spec, if (number.isEmpty()) "" else spec.numberPrefix + formatNumber(number), start,
+                    if (keysOpen) Modifier else Modifier.clip(RoundedCornerShape(12.dp)).clickable { keysOpen = true },
+                )
                 Box(Modifier.height(34.dp), contentAlignment = Alignment.Center) {
                     if (exact != null) {
                         val c = exact.contact
@@ -136,14 +162,31 @@ fun DialerPad(
                 }
             }
         }
-        Spacer(Modifier.height(6.dp))
-        if (spec.keyShape == KeyShape.ROTARY) {
-            RotaryDial(spec, onDigit, Modifier.align(Alignment.CenterHorizontally), diameter = 268.dp)
-        } else {
-            Keypad(spec, onDigit, onLongDigit)
+        AnimatedVisibility(
+            visible = keysOpen,
+            enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
+            exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
+        ) {
+            // A swipe down on the keys puts them away too.
+            Column(
+                Modifier.fillMaxWidth().draggable(
+                    dragState, Orientation.Vertical, enabled = canHide,
+                    onDragStarted = { dragged = 0f },
+                    onDragStopped = { if (dragged > dropAt) keysOpen = false; dragged = 0f },
+                ),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Spacer(Modifier.height(6.dp))
+                if (spec.keyShape == KeyShape.ROTARY) {
+                    RotaryDial(spec, onDigit, diameter = 268.dp)
+                } else {
+                    Keypad(spec, onDigit, onLongDigit)
+                }
+                Spacer(Modifier.height(12.dp))
+            }
         }
-        Spacer(Modifier.height(12.dp))
-        CallRow(spec, onCall, onBackspace, onClear)
+        if (!keysOpen) Spacer(Modifier.height(10.dp))
+        CallRow(spec, onCall, onBackspace, onClear, keysOpen = keysOpen, showToggle = canHide, onToggleKeys = { keysOpen = !keysOpen })
         Spacer(Modifier.height(10.dp))
     }
 }
@@ -153,7 +196,7 @@ fun DialerPad(
  * text shrinks to fit, and if it is still too wide the start is cut and shown as "…".
  */
 @Composable
-private fun NumberText(spec: StyleSpec, text: String, start: Boolean) {
+private fun NumberText(spec: StyleSpec, text: String, start: Boolean, modifier: Modifier = Modifier) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val base = spec.numberSize
@@ -163,7 +206,7 @@ private fun NumberText(spec: StyleSpec, text: String, start: Boolean) {
     )
     val boxH = with(density) { (base * 1.25f).toDp() }
     BoxWithConstraints(
-        Modifier.fillMaxWidth().height(boxH),
+        modifier.fillMaxWidth().height(boxH),
         contentAlignment = if (start) Alignment.CenterStart else Alignment.Center,
     ) {
         val maxPx = constraints.maxWidth
@@ -348,7 +391,20 @@ fun DialKey(spec: StyleSpec, index: Int, modifier: Modifier, onDigit: (Char) -> 
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun CallRow(spec: StyleSpec, onCall: () -> Unit, onBackspace: () -> Unit, onClear: () -> Unit) {
+fun CallRow(
+    spec: StyleSpec, onCall: () -> Unit, onBackspace: () -> Unit, onClear: () -> Unit,
+    keysOpen: Boolean = true, showToggle: Boolean = false, onToggleKeys: () -> Unit = {},
+) {
+    // Puts the keys away to show more matches, or brings them back.
+    val toggle: @Composable (Modifier) -> Unit = { mod ->
+        Box(mod.clip(CircleShape).clickable(onClick = onToggleKeys), contentAlignment = Alignment.Center) {
+            Icon(
+                if (keysOpen) Glyphs.ChevronDown else Glyphs.Keypad,
+                if (keysOpen) "Hide keypad" else "Show keypad",
+                tint = spec.muted, modifier = Modifier.size(28.dp),
+            )
+        }
+    }
     val back: @Composable (Modifier) -> Unit = { mod ->
         Box(
             mod.clip(CircleShape).combinedClickable(onClick = onBackspace, onLongClick = onClear),
@@ -357,13 +413,21 @@ fun CallRow(spec: StyleSpec, onCall: () -> Unit, onBackspace: () -> Unit, onClea
     }
     if (spec.callWide) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+            AnimatedVisibility(showToggle, enter = expandHorizontally() + fadeIn(), exit = shrinkHorizontally() + fadeOut()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    toggle(Modifier.size(56.dp))
+                    Spacer(Modifier.width(12.dp))
+                }
+            }
             CallButton(spec, onCall, Modifier.weight(1f).height(58.dp))
             Spacer(Modifier.width(12.dp))
             back(Modifier.size(56.dp))
         }
     } else {
         Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-            Spacer(Modifier.weight(1f))
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                androidx.compose.animation.AnimatedVisibility(showToggle, enter = fadeIn(), exit = fadeOut()) { toggle(Modifier.size(56.dp)) }
+            }
             CallButton(spec, onCall, Modifier.size(66.dp))
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { back(Modifier.size(56.dp)) }
         }
